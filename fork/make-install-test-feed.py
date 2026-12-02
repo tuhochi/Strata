@@ -9,7 +9,8 @@ import urllib.parse
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / 'packaging'))
+sys.path.insert(0, str(ROOT / 'terminal'))
+sys.path.insert(0, str(ROOT / 'tools' / 'packaging'))
 import feed_tool
 from strata_control import signing, feed
 
@@ -34,6 +35,6 @@ key = feed_tool._load_key(a.key)
 (a.out / 'strata-feed.json.sig').write_text(json.dumps(signing.sign_bytes(key, payload)) + '\n')
 lines = [' '.join([x['platform'], doc['control']['version'], x['url'], x['sha256'], str(x['size'])]) for x in doc['control']['packages']]
 (a.out / 'install-manifest.txt').write_text('\n'.join(lines) + '\n')
-trusted = signing.load_trusted_keys(ROOT / 'strata_control/update_keys.json', environ={})
+trusted = signing.load_trusted_keys(ROOT / 'terminal/strata_control/update_keys.json', environ={})
 feed.fetch(str(a.out), trusted)
 print('Signed loopback fixture:', a.out)

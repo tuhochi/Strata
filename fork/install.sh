@@ -8,7 +8,7 @@ while [ "$#" -gt 0 ]; do
   case "$1" in
     --repo) REPOSITORY=$2; shift 2 ;;
     --version) RELEASE=$2; PINNED=1; shift 2 ;;
-    --help) echo 'Usage: sh install.sh [--repo https://github.com/OWNER/REPO] [--version v0.2.14-p1]'; exit 0 ;;
+    --help) echo 'Usage: sh install.sh [--repo https://github.com/OWNER/REPO] [--version v0.2.23-p1]'; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; exit 2 ;;
   esac
 done

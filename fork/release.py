@@ -3,7 +3,7 @@
 
 Build: python fork/release.py build --builder atlas
 Stage: python fork/release.py stage --artifacts ~/.cache/strata-fork/<source>/artifacts --key ~/.config/strata-fork/tuhochi/feed-key.json
-Publish only after testing: git add releases fork/LATEST; git commit; git tag vX-pN; git push origin HEAD:patched vX-pN
+Publish only after testing and authorization: commit, tag, push the tag, then push HEAD:patched separately.
 """
 import argparse
 import hashlib
@@ -20,7 +20,8 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / 'packaging'))
+sys.path.insert(0, str(ROOT / 'terminal'))
+sys.path.insert(0, str(ROOT / 'tools' / 'packaging'))
 import feed_tool
 from strata_control import feed, signing
 
@@ -70,7 +71,7 @@ def stage(artifacts, key_path):
     if target.exists():
         raise SystemExit('Release folder already exists; releases are immutable')
     key = feed_tool._load_key(key_path)
-    trusted = signing.load_trusted_keys(ROOT / 'strata_control/update_keys.json', environ={})
+    trusted = signing.load_trusted_keys(ROOT / 'terminal/strata_control/update_keys.json', environ={})
     if key['key_id'] not in trusted:
         raise SystemExit('Signing key is not trusted by this Control build')
     previous = ROOT / 'releases/stable/strata-feed.json'
@@ -101,7 +102,7 @@ def stage(artifacts, key_path):
         carried = feed_tool.carried_dsv41(previous, f'https://github.com/{meta["repository"]}/releases/download/v0.2.13-p1/') if previous.exists() else None
         doc = feed_tool.build_feed(release, key=key, sequence=sequence, engine_dir=release / 'engine',
                                    control_dir=release / 'control', dsv41_member=carried)
-        shutil.copy2(ROOT / 'packaging/install.sh', release / 'install.sh')
+        shutil.copy2(ROOT / 'tools/packaging/install.sh', release / 'install.sh')
         shutil.copy2(ROOT / 'fork/install.sh', release / 'install-fork.sh')
         report = {'release': label, 'source_commit': sha, 'provenance': provenance,
                   'component_version': version, 'feed_sequence': sequence, 'engine': e, 'control': c,

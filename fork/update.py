@@ -30,14 +30,14 @@ if result.returncode:
     raise SystemExit('Resolve and review the upstream merge conflicts before building. No release was published.')
 meta_path = root / 'fork/release.json'
 meta = json.loads(meta_path.read_text())
-engine = re.search(r'project\(strata VERSION ([0-9.]+)', (root / 'CMakeLists.txt').read_text()).group(1)
+engine = re.search(r'project\(strata VERSION ([0-9.]+)', (root / 'engine/CMakeLists.txt').read_text()).group(1)
 parts = engine.split('.')
 while len(parts) < 4: parts.append('0')
 parts[3] = str(int(parts[3]) * 1000 + args.patch)
 meta.update(release=label, upstream_release=release, upstream_commit=upstream, patch_revision=args.patch,
             component_version='.'.join(parts))
 meta_path.write_text(json.dumps(meta, indent=2) + '\n')
-p = root / 'strata_cli/__init__.py'
+p = root / 'terminal/strata_cli/__init__.py'
 p.write_text(re.sub(r'PRODUCT_VERSION = "[^"]+"', 'PRODUCT_VERSION = "' + label[1:] + '"', p.read_text()))
 subprocess.run([sys.executable, str(root / 'fork/refresh-patch.py')], cwd=root, check=True)
 print('Prepared', label, 'from', upstream)

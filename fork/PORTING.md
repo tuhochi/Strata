@@ -2,7 +2,7 @@
 
 This is the checklist for taking the fork's patches onto a newer
 [Niko1221/Strata](https://github.com/Niko1221/Strata) release and shipping a new
-patched version (`v0.2.13-p1`, `v0.2.13-p2`, ...). It is written to be followed in
+patched version (`v0.2.23-p1`, `v0.2.23-p2`, ...). It is written to be followed in
 order. Every step says what to run, what to look at and what must be true before
 you go on.
 
@@ -25,30 +25,30 @@ directories never enter Git.
 
 - [ ] The worktree is clean. `fork/update.py` refuses a dirty one on purpose.
 - [ ] `git fetch --no-tags https://github.com/Niko1221/Strata.git` works (network).
-- [ ] Python test dependencies are installed: `python -m pip install -r requirements.txt`
+- [ ] Python test dependencies are installed: `python -m pip install -r terminal/requirements.txt -r terminal/requirements-dev.txt -r terminal/requirements-build.txt "jsonschema>=4.23,<5"`
       (the suites need at least `regex`, `llguidance`, `jsonschema`, `pytest`).
-- [ ] The app dependencies are in place: `npm ci --ignore-scripts` in `apps/host`.
+- [ ] The app dependencies are in place: `npm ci --ignore-scripts` in `app/host`.
 - [ ] The signing key is on this machine and outside Git:
       `~/.config/strata-fork/tuhochi/feed-key.json`.
 - [ ] `ssh atlas` answers. `fork/release.py build` drives it over SSH.
 - [ ] You know the upstream tag you are porting to. It must match
-      `v<numbers>` with two or three dot groups (`v0.2.13`, `v0.2.13.1`).
+      `v<numbers>` with two or three dot groups (`v0.2.23`, `v0.2.23.1`).
 
 ## 1. Prepare the new branch
 
 ```sh
-python3 fork/update.py --upstream v0.2.13 --patch 1
+python3 fork/update.py --upstream v0.2.23 --patch 1
 ```
 
 Without `--upstream` the script takes the latest published upstream release.
-What it does: creates `fork/v0.2.13-p1`, merges the tag with `--no-commit
+What it does: creates `fork/v0.2.23-p1`, merges the tag with `--no-commit
 --no-ff`, and **stops for your review if the merge conflicts**. No release exists
 yet at that point. On a clean merge it then
 
 - writes `fork/release.json` (`release`, `upstream_release`, `upstream_commit`,
   `patch_revision`, `component_version` = the CMake engine version with the patch
   as the fourth group),
-- rewrites `PRODUCT_VERSION` in `strata_cli/__init__.py`,
+- rewrites `PRODUCT_VERSION` in `terminal/strata_cli/__init__.py`,
 - regenerates `fork/patches/tool-constraints.patch` and its SHA256 manifest.
 
 ## 2. Resolve the conflicts
@@ -60,18 +60,20 @@ past merge records what was kept on each side.
 These paths are the known hotspots, because upstream has changed them while the
 fork's patches sit in them:
 
-- **Engine**: `src/program/generate.cpp`, `src/core/verify.cpp`,
-  `sycl/src/program/generate.cpp`, `sycl/src/core/verify.cpp`,
-  `metal/src/engine/window.cpp`, `metal/CMakeLists.txt`
-- **Server**: `serve/server.py`, `serve/test_server.py`, `setup.py`,
-  `docs/DETAILS.md`
-- **TUI**: `strata_cli/launch/screens.py`
-- **Tests**: `tests/terminal/test_bench_stop.py`, `test_launch_tui*.py`,
-  `test_sycl_package.py`, `test_tui2_023*.py`,
-  `test_tuiqa_*.py`, `test_drafting_tuned.py`,
-  `launch_support.py`, `tests/desktop/test_tester_readme.py`,
-  `tools/test_docker_entrypoint.py`, `tools/test_setup_download.py`,
-  `tools/test_setup_unsloth.py`, `apps/host/tests/component-updates.test.mjs`
+- **Engine**: `engine/src/program/generate.cpp`, `engine/src/core/verify.cpp`,
+  `engine/sycl/src/program/generate.cpp`, `engine/sycl/src/core/verify.cpp`,
+  `engine/metal/src/engine/window.cpp`, `engine/metal/CMakeLists.txt`
+- **Server**: `terminal/serve/server.py`, `terminal/serve/test_server.py`,
+  `terminal/setup.py`, `docs/DETAILS.md`
+- **TUI**: `terminal/strata_cli/launch/screens.py`
+- **Tests**: `terminal/tests/terminal/test_bench_stop.py`,
+  `test_launch_tui*.py`, `test_sycl_package.py`, `test_tui2_023*.py`,
+  `test_tuiqa_*.py`, `test_drafting_tuned.py`, `launch_support.py`,
+  `terminal/tests/desktop/test_tester_readme.py`,
+  `terminal/tools/test_docker_entrypoint.py`,
+  `terminal/tools/test_setup_download.py`,
+  `terminal/tools/test_setup_unsloth.py`,
+  `app/host/tests/component-updates.test.mjs`
 
 Rules that resolved every earlier conflict:
 
@@ -104,20 +106,23 @@ checks both, with and without `core.autocrlf`.
 
 - [ ] `fork/release.json`: `release`, `upstream_release`, `upstream_commit`,
       `patch_revision`, `component_version` all point at this port.
-- [ ] `strata_cli/__init__.py` `PRODUCT_VERSION` is the release without the `v`.
-- [ ] `metal/CMakeLists.txt` still builds `STRATA_VERSION="${STRATA_FORK_ENGINE_VERSION}-metal"`.
-- [ ] `strata_control/update_keys.json` carries the fork's public key.
+- [ ] `terminal/strata_cli/__init__.py` `PRODUCT_VERSION` is the release without the `v`.
+- [ ] `engine/metal/CMakeLists.txt` still builds `STRATA_VERSION="${STRATA_FORK_ENGINE_VERSION}-metal"`.
+- [ ] `terminal/strata_control/update_keys.json` carries the fork's public key.
 - [ ] `fork/README.md` names the new base commit and the new component version.
 
 ## 5. Run the tests
 
 All of these run on bolder unless they say otherwise. `TMPDIR` must be outside
-any Git repository.
+any Git repository. Use `/tmp` on Linux: model-folder checks deliberately refuse
+`/var/tmp` as part of the system's `/var` tree. Use an isolated environment with
+its own working CMake and Ninja, not a stale launcher elsewhere on PATH.
 
 ```sh
-# main corpus (Terminal, setup, tools, fork)
-TMPDIR=/var/tmp STRATA_TOOL_MASK_STRICT=0 python -m pytest tests tools/test_*.py \
-  fork/test*.py \
+cd terminal
+
+# main corpus (Terminal, setup, tools)
+TMPDIR=/tmp STRATA_TOOL_MASK_STRICT=0 python -m pytest tests tools/test_*.py \
   --ignore=tests/terminal/test_launch_tui_walk.py --junitxml=main.xml -q
 
 # the TUI walk, on its own
@@ -126,24 +131,27 @@ STRATA_TOOL_MASK_STRICT=0 python -m pytest tests/terminal/test_launch_tui_walk.p
 # server suites
 STRATA_TOOL_MASK_STRICT=0 python -m unittest discover -s serve -p "test_*.py"
 
-# constraints without any mask environment variable
+# constraints without activation environment variables; the plain-tools fallback test
+# explicitly disables the name guard, and its paired test verifies the fail-closed default.
 env -u STRATA_TOOL_MASK -u STRATA_TOOL_NAME_ENUM -u STRATA_TOOL_MASK_STRICT \
-  python -m unittest serve.test_tool_name_constraint serve.test_constrain serve.test_structured
+  python -m unittest serve.test_tool_name_constraint serve.test_constrain
 
-# the same three suites with optional jsonschema
+# the same suites with optional jsonschema and the name guard off
 STRATA_TOOL_MASK_STRICT=0 python -m unittest serve.test_constrain serve.test_structured \
   serve.test_tool_name_constraint
 
+cd ..
+
 # the patch export gate, twice
-python -m pytest fork/test_release_tools.py -q
+python -m pytest fork/test*.py -q
 git -c core.autocrlf=false -c core.safecrlf=false checkout-index -f --prefix=/tmp/export-check/ -- .
-python -m pytest fork/test_release_tools.py -q     # from the export, if you use one
+python -m pytest fork/test*.py -q     # from the export, if you use one
 
 # app host (Node)
-cd apps/host && npm ci --ignore-scripts && npm test && cd ../..
+cd app/host && npm ci --ignore-scripts && npm test && cd ../..
 
 # native CPU engine diagnostics (needs a pinned llama.cpp tree)
-cmake -S . -B BUILD -DSTRATA_BUILD_TESTS=ON -DSTRATA_NATIVE_EXPERTS=ON -DSTRATA_GGML_DIR=$PINNED_LLAMA
+cmake -S engine -B BUILD -DSTRATA_BUILD_TESTS=ON -DSTRATA_NATIVE_EXPERTS=ON -DSTRATA_GGML_DIR=$PINNED_LLAMA
 cmake --build BUILD && ctest --test-dir BUILD --output-on-failure
 ```
 
@@ -261,10 +269,10 @@ tag can be re-run, and an earlier run of the same name may belong to another ref
 [ ] python3 fork/refresh-patch.py  &&  python3 fork/patch.py --check
 [ ] release.json / PRODUCT_VERSION / metal version / README checked
 [ ] pytest main corpus + TUI walk + unittest serve + constraint suites
-[ ] npm test in apps/host; native CPU ctest if the engine changed
+[ ] npm test in app/host; native CPU ctest if the engine changed
 [ ] fork/release.py build --builder atlas
 [ ] fork/release.py stage --artifacts ... --key ...
 [ ] real-model acceptance on macstudio; validation JSONs complete and green
-[ ] commit releases + fork/LATEST, tag vX-pN, push origin HEAD:patched vX-pN
+[ ] after authorization: commit releases + fork/LATEST, tag vX-pN, push tag first, then HEAD:patched
 [ ] all three CI workflows green for that tag
 ```

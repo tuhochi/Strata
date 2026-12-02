@@ -56,6 +56,7 @@ class ReleaseTools(unittest.TestCase):
             bin_dir = root / 'bin'
             bin_dir.mkdir()
             marker = root / 'installer-env'
+            latest = json.loads((ROOT / 'fork/release.json').read_text())['release']
             release_installer = root / 'release-install.sh'
             release_installer.write_text(
                 '#!/bin/sh\nset -eu\n'
@@ -71,7 +72,7 @@ class ReleaseTools(unittest.TestCase):
                 '  case "$1" in -o) out=$2; shift 2 ;; http*) url=$1; shift ;; *) shift ;; esac\n'
                 'done\n'
                 'case "$url" in\n'
-                '  */fork/LATEST) printf "v0.2.14-p1\\n" > "$out" ;;\n'
+                '  */fork/LATEST) printf "' + latest + '\\n" > "$out" ;;\n'
                 '  */install.sh) cat "' + str(release_installer) + '" > "$out" ;;\n'
                 '  *) exit 91 ;;\n'
                 'esac\n')

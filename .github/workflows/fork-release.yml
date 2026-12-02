@@ -23,7 +23,7 @@ jobs:
           cd "releases/$release"
           sha256sum -c SHA256SUMS
           cd ../..
-          python packaging/feed_tool.py verify-feed "releases/$release" --pub strata_control/update_keys.json
+          python tools/packaging/feed_tool.py verify-feed "releases/$release" --pub terminal/strata_control/update_keys.json
       - uses: actions/github-script@v7
         with:
           script: |

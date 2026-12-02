@@ -1,0 +1,185 @@
+{
+  "complete": true,
+  "scope": "Lokales Quellcode-Update abgeschlossen; keine Veröffentlichung oder Deployment",
+  "target": {
+    "release": "v0.2.23-p1",
+    "upstream_release": "v0.2.23",
+    "upstream_commit": "4560d03793482ef367294cfbd86a4df8d5679e72",
+    "patch_revision": 1,
+    "component_version": "0.1.70.1",
+    "repository": "tuhochi/Strata",
+    "distribution_branch": "patched",
+    "minimum_macos": "15.0",
+    "llama_cpp_commit": "3cf03257f219afbe7334045ff7c6a06ac68c627d",
+    "metal_cpp_url": "https://developer.apple.com/metal/cpp/files/metal-cpp_26.zip",
+    "metal_cpp_sha256": "4df3c078b9aadcb516212e9cb03004cbc5ce9a3e9c068fa3144d021db585a3a4",
+    "upstream_patches": [
+      {
+        "pr": 3800,
+        "commit": "fc2c1ebb7fcc33465d7e2443165112339344b56d",
+        "author": "ncphri"
+      },
+      {
+        "pr": 4222,
+        "commit": "ed7f0d1eadbb79912af6aea82afad4e5ee8b443c",
+        "author": "ncphri"
+      }
+    ]
+  },
+  "source": {
+    "head_before_merge": "e6bc16f35ed2e0b552440c7fa3ada02d027b2380",
+    "merge_head": "4560d03793482ef367294cfbd86a4df8d5679e72",
+    "working_tree_committed": false,
+    "patch_sha256": "07e087c183e868adc237dee981f430be25de0f4f9f7f425072036ede457515d8",
+    "staged_patch_hash_verified": true,
+    "unresolved_conflicts": false
+  },
+  "environment": {
+    "platform": "Linux-7.0.0-44-generic-x86_64-with-glibc2.43",
+    "python": "3.13.12",
+    "dependencies": {
+      "pytest": "9.1.1",
+      "llguidance": "1.9.1",
+      "textual": "8.2.8",
+      "jsonschema": "4.26.0",
+      "cmake": "4.4.3",
+      "ninja": "1.13.2"
+    }
+  },
+  "tests": {
+    "strict_constraints": {
+      "passed": 78,
+      "skipped": 0,
+      "final_recheck_after_helper_fix": "78 passed"
+    },
+    "constraints_compatibility": {
+      "passed": 99,
+      "skipped": 0
+    },
+    "server": {
+      "run": 2561,
+      "passed": 2536,
+      "skipped": 25,
+      "failed": 0
+    },
+    "fork_tools": {
+      "passed": 22,
+      "subtests_passed": 3,
+      "final_recheck_after_helper_fix": "22 passed, 3 subtests passed"
+    },
+    "host": {
+      "run": 2424,
+      "passed": 2278,
+      "skipped": 146,
+      "failed": 0
+    },
+    "tui_walk": {
+      "passed": 9,
+      "subtests_passed": 56
+    },
+    "cpu": {
+      "baseline_commit": "4560d03793482ef367294cfbd86a4df8d5679e72",
+      "fork_tests_total": 207,
+      "fork_passed": 198,
+      "fork_skipped": 7,
+      "fork_failed": [
+        "pool_tasks_test",
+        "quant_parity"
+      ],
+      "baseline_failed": [
+        "pool_tasks_test",
+        "quant_parity"
+      ],
+      "baseline_failure_count": 2,
+      "quant_failure_groups_identical": true,
+      "quant_failure_groups": [
+        "FAIL q5_K: kernel avx512_q5_K_q8_K: group \"avx2 dot q5_K 512\" differs from the golden reference (ours e8cb857811c0fa28, golden 2a562cead3337159); rows: --dump-group \"avx2 dot q5_K 512\"",
+        "FAIL q5_K: kernel avx512_q5_K_q8_K: group \"avx2 dot q5_K 768\" differs from the golden reference (ours ecfee8e1fa15766d, golden df601b2a1682329d); rows: --dump-group \"avx2 dot q5_K 768\"",
+        "FAIL q5_K: kernel avx512_q5_K_q8_K: group \"avx2 dot q5_K 1024\" differs from the golden reference (ours 23a3dfddba93dab0, golden 1ed0ed07a938e4c8); rows: --dump-group \"avx2 dot q5_K 1024\"",
+        "FAIL q5_K: kernel avx512_q5_K_q8_K: group \"avx2 dot q5_K 1280\" differs from the golden reference (ours a469c0003c383c51, golden 82d50fae1df4e02d); rows: --dump-group \"avx2 dot q5_K 1280\"",
+        "FAIL q5_K: kernel avx512_q5_K_q8_K: group \"avx2 dot q5_K 1536\" differs from the golden reference (ours 5c973bebd53d6ca4, golden 43fc0beacc39bbc5); rows: --dump-group \"avx2 dot q5_K 1536\"",
+        "FAIL q5_K: kernel avx512_q5_K_q8_K: group \"avx2 dot q5_K 1792\" differs from the golden reference (ours dc9909cde74d9cc0, golden 2bfe9ca477de63b8); rows: --dump-group \"avx2 dot q5_K 1792\"",
+        "FAIL q5_K: kernel avx512_q5_K_q8_K: group \"avx2 dot q5_K 2048\" differs from the golden reference (ours f7ac8589d62c81c5, golden d03ceca1a77502c4); rows: --dump-group \"avx2 dot q5_K 2048\""
+      ],
+      "test_and_kernel_sources_identical_to_baseline": true,
+      "fork_pool_recheck": "Timeout after 180 seconds",
+      "baseline_pool": "Timeout after 180 seconds"
+    },
+    "main_python": {
+      "initial_full_run": {
+        "passed": 6758,
+        "skipped": 111,
+        "failed": 7,
+        "subtests_passed": 3646,
+        "seconds": 1699.89
+      },
+      "affected_modules_after_correction": {
+        "passed": 139,
+        "skipped": 3,
+        "failed": 0,
+        "subtests_passed": 5,
+        "seconds": 13.45
+      },
+      "all_seven_failures_rechecked_successfully": true,
+      "failed_nodes": [
+        "tests.terminal.test_intel_app_install.InstallPlan.test_without_the_files_there_is_no_download_and_the_words_say_so",
+        "tests.terminal.test_wmi_guard.EveryEntryPointHasTheGuard.test_each_entry_file_starts_with_the_guard",
+        "tools.test_build_cuda_windows.Targets.test_real_ninja_trees",
+        "tools.test_engine_targets.EngineTargetsRealNinja.test_real_trees",
+        "tools.test_setup_hy4.MacHy4Flash.test_mac_install_plan_defaults_to_128k_and_unified_fit",
+        "tools.test_strata_mcp.MacCatalog.test_the_install_plan_counts_the_repacked_file_of_an_unsloth_set",
+        "tools.test_strata_mcp.Validation.test_data_dir_paths"
+      ],
+      "full_suite_repeated_after_correction": false,
+      "remaining_port_regressions": 0,
+      "corrections": [
+        "Use TMPDIR=/tmp; /var/tmp is deliberately refused by data-folder checks.",
+        "Use the isolated environment with pinned CMake and Ninja, avoiding a broken external CMake launcher.",
+        "Add the standard early Windows WMI guard to serve/fake_mask_engine.py."
+      ]
+    }
+  },
+  "not_run": [
+    "Echtmodell-Abnahme der neuen Fork-Engine",
+    "CUDA/HIP/SYCL-Builds und Hardwaretests",
+    "Signierte Installationspakete",
+    "Veröffentlichung",
+    "Windows-CI"
+  ],
+  "limitations": [
+    "CPU-Pool-Test und Q5_K-AVX512-Parität schlagen auch beim unveränderten Upstream fehl.",
+    "Bekannte Grenzen der JSON-Schema-Maskierung, insbesondere uniqueItems, bleiben bestehen."
+  ],
+  "raw_logs": "/var/tmp/strata-fork-023-results",
+  "commands": {
+    "strict_constraints": "cd terminal && env -u STRATA_TOOL_MASK -u STRATA_TOOL_NAME_ENUM -u STRATA_TOOL_MASK_STRICT python -m unittest serve.test_tool_name_constraint serve.test_constrain",
+    "constraints_compatibility": "cd terminal && STRATA_TOOL_MASK_STRICT=0 python -m unittest serve.test_constrain serve.test_structured serve.test_tool_name_constraint",
+    "server": "cd terminal && STRATA_TOOL_MASK_STRICT=0 python -m unittest discover -s serve -p \"test_*.py\"",
+    "tui_walk": "cd terminal && STRATA_TOOL_MASK_STRICT=0 python -m pytest tests/terminal/test_launch_tui_walk.py -v",
+    "fork_tools": "python -m pytest fork/test*.py -q",
+    "json_source_audit": "python fork/audit_json_patch.py --out /var/tmp/strata-fork-023-results/json-audit.json",
+    "host": "cd app/host && npm ci --ignore-scripts && npm test",
+    "cpu_configure": "/usr/bin/cmake -S engine -B /var/tmp/strata-fork-023-cpu -G Ninja -DCMAKE_BUILD_TYPE=Release -DSTRATA_GGML_DIR=/var/tmp/strata-0212-llama -DGGML_NATIVE=OFF",
+    "cpu_build": "/usr/bin/cmake --build /var/tmp/strata-fork-023-cpu --parallel 4",
+    "cpu_tests": "/usr/bin/ctest --test-dir /var/tmp/strata-fork-023-cpu --output-on-failure --parallel 4",
+    "upstream_comparison": [
+      "git worktree add --detach /var/tmp/strata-fork-023-upstream 4560d03793482ef367294cfbd86a4df8d5679e72",
+      "/usr/bin/cmake -S /var/tmp/strata-fork-023-upstream/engine -B /var/tmp/strata-fork-023-upstream-cpu -G Ninja -DCMAKE_BUILD_TYPE=Release -DSTRATA_GGML_DIR=/var/tmp/strata-0212-llama -DGGML_NATIVE=OFF",
+      "/usr/bin/cmake --build /var/tmp/strata-fork-023-upstream-cpu --target pool_tasks_test quant_parity --parallel 4",
+      "/usr/bin/ctest --test-dir /var/tmp/strata-fork-023-upstream-cpu -R \"^(pool_tasks_test|quant_parity)$\" --output-on-failure --parallel 2"
+    ],
+    "main_python_initial": "cd terminal && TMPDIR=/var/tmp STRATA_TOOL_MASK_STRICT=0 python -m pytest tests tools/test_*.py --ignore=tests/terminal/test_launch_tui_walk.py --junitxml=/var/tmp/strata-fork-023-results/main.xml -q",
+    "affected_modules_after_correction": "cd terminal && PATH=/var/tmp/strata-fork-023-validation/bin:$PATH TMPDIR=/tmp STRATA_TOOL_MASK_STRICT=0 python -m pytest tests/terminal/test_intel_app_install.py tests/terminal/test_wmi_guard.py tools/test_build_cuda_windows.py tools/test_engine_targets.py tools/test_setup_hy4.py tools/test_strata_mcp.py -q --junitxml=/var/tmp/strata-fork-023-results/affected.xml"
+  },
+  "source_audit": {
+    "json_schema_uniqueItems_supported": false,
+    "unsupported_schema_mask_active": false,
+    "fork_guard_present": true,
+    "meaning": "Bekannte bestehende Einschränkungen; keine vollständige JSON-Schema-Garantie."
+  },
+  "notes": [
+    "Suiten überlappen; ihre Testzahlen werden nicht zu einer Gesamtsumme addiert.",
+    "Die nachgeprüften Module decken alle sieben Fehler des vollständigen Hauptlaufs ab. Ein zweiter vollständiger Hauptlauf wurde nicht durchgeführt.",
+    "Zum Zeitpunkt der Tests: keine Private-Keys gelesen, keine signierten Pakete erstellt, kein Commit, Push oder Deployment."
+  ]
+}

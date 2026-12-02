@@ -18,6 +18,7 @@ tok=ByteTokenizer();stop=set(tok.encode('<|im_end|>',parse_special=True));v=c.Vo
 schema={'type':'object','properties':{'values':{'type':'array','items':{'type':'integer'},'minItems':3,'maxItems':3,'uniqueItems':True}},'required':['values'],'additionalProperties':False}
 fmt={'type':'json_schema','json_schema':{'name':'audit','strict':True,'schema':schema}}
 report={'source_commit':subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),
+        'working_tree_modified':bool(subprocess.check_output(['git','status','--porcelain','--untracked-files=no'],text=True).strip()),
         'llguidance_version':importlib.metadata.version('llguidance'),'execution':'CPU library and service-method calls only; no model or HTTP server'}
 try:
     c.Constraint(v,c.grammar(fmt,False,v),armed=True)
@@ -73,6 +74,15 @@ print(json.dumps(report,indent=2))
 '''
 
 
+def terminal_source(source):
+    source = Path(source).resolve()
+    if (source / 'terminal' / 'serve').is_dir():
+        return source / 'terminal'
+    if (source / 'serve').is_dir():
+        return source
+    raise SystemExit('No Terminal serve source found in ' + str(source))
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--source',type=Path,default=Path(__file__).resolve().parents[1])
@@ -80,7 +90,7 @@ def main():
     args=p.parse_args()
     env={k:v for k,v in os.environ.items() if k not in ['PYTHONPATH','PYTHONHOME']}
     env.update(STRATA_TOOL_MASK='0',STRATA_TOOL_NAME_ENUM='0',STRATA_TOOL_MASK_STRICT='0')
-    result=subprocess.run([sys.executable,'-c',PROBE],cwd=args.source,env=env,capture_output=True,text=True,check=True)
+    result=subprocess.run([sys.executable,'-c',PROBE],cwd=terminal_source(args.source),env=env,capture_output=True,text=True,check=True)
     report=json.loads(result.stdout)
     args.out.parent.mkdir(parents=True,exist_ok=True)
     args.out.write_text(json.dumps(report,indent=2)+'\n')

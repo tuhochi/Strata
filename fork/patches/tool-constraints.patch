@@ -1,5 +1,5 @@
 diff --git a/.github/workflows/terminal-minimal-server.yml b/.github/workflows/terminal-minimal-server.yml
-index e2c753161..fa9339097 100644
+index eee548dd8..ce0c8be87 100644
 --- a/.github/workflows/terminal-minimal-server.yml
 +++ b/.github/workflows/terminal-minimal-server.yml
 @@ -1,4 +1,4 @@
@@ -9,20 +9,20 @@ index e2c753161..fa9339097 100644
  on:
    push:
 @@ -10,6 +10,7 @@ on:
-       - strata_control/**
-       - serve/**
-       - tests/terminal/test_runtime.py
-+      - tests/terminal/test_bench_stop.py
-       - tools/minimal_server_smoke.py
-       - tools/strata_tokenizer.py
+       - terminal/strata_control/**
+       - terminal/serve/**
+       - terminal/tests/terminal/test_runtime.py
++      - terminal/tests/terminal/test_bench_stop.py
+       - terminal/tools/minimal_server_smoke.py
+       - terminal/tools/strata_tokenizer.py
    pull_request:
 @@ -21,6 +22,7 @@ on:
-       - strata_control/**
-       - serve/**
-       - tests/terminal/test_runtime.py
-+      - tests/terminal/test_bench_stop.py
-       - tools/minimal_server_smoke.py
-       - tools/strata_tokenizer.py
+       - terminal/strata_control/**
+       - terminal/serve/**
+       - terminal/tests/terminal/test_runtime.py
++      - terminal/tests/terminal/test_bench_stop.py
+       - terminal/tools/minimal_server_smoke.py
+       - terminal/tools/strata_tokenizer.py
    workflow_dispatch:
 @@ -30,7 +32,7 @@ permissions:
  
@@ -41,7 +41,7 @@ index e2c753161..fa9339097 100644
          shell: bash
          run: |
            python -m venv "$RUNNER_TEMP/strata-runtime-venv"
-@@ -59,7 +62,24 @@ jobs:
+@@ -59,7 +62,26 @@ jobs:
                            '--report', str(report)], check=True)
            print(report.read_text())
            PY
@@ -49,74 +49,32 @@ index e2c753161..fa9339097 100644
 +      - name: Verify process-tree stop regressions
          shell: bash
          run: |
--          "$RUNNER_TEMP/strata-runtime-venv/bin/python" -m unittest discover -s serve -p 'test_*.py'
-+          "$RUNNER_TEMP/strata-runtime-venv/bin/python" -m unittest tests.terminal.test_bench_stop
+-          "$RUNNER_TEMP/strata-runtime-venv/bin/python" -m unittest discover -s terminal/serve -p 'test_*.py'
++          PYTHONPATH=terminal "$RUNNER_TEMP/strata-runtime-venv/bin/python" -m unittest tests.terminal.test_bench_stop
 +      - name: Run full server suite with explicit legacy-fixture opt-out
 +        shell: bash
 +        run: |
-+          STRATA_TOOL_MASK_STRICT=0 "$RUNNER_TEMP/strata-runtime-venv/bin/python" -m unittest discover -s serve -p 'test_*.py'
++          STRATA_TOOL_MASK_STRICT=0 "$RUNNER_TEMP/strata-runtime-venv/bin/python" -m unittest discover -s terminal/serve -p 'test_*.py'
 +      - name: Verify automatic request constraints without mask environment
 +        if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
 +        shell: bash
 +        run: |
++          cd terminal
 +          "$RUNNER_TEMP/strata-runtime-venv/bin/python" -c 'from serve import constrain; assert constrain.available()'
 +          env -u STRATA_TOOL_MASK -u STRATA_TOOL_NAME_ENUM -u STRATA_TOOL_MASK_STRICT \
-+            "$RUNNER_TEMP/strata-runtime-venv/bin/python" -m unittest serve.test_tool_name_constraint serve.test_constrain serve.test_structured
++            "$RUNNER_TEMP/strata-runtime-venv/bin/python" -m unittest serve.test_tool_name_constraint serve.test_constrain
 +      - name: Verify optional JSON Schema postvalidation
 +        if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
 +        shell: bash
 +        run: |
 +          "$RUNNER_TEMP/strata-runtime-venv/bin/python" -m pip install 'jsonschema==4.26.0'
++          cd terminal
 +          STRATA_TOOL_MASK_STRICT=0 "$RUNNER_TEMP/strata-runtime-venv/bin/python" -m unittest serve.test_constrain serve.test_structured
-diff --git a/data/settings-register.json b/data/settings-register.json
-index 4d4361c7d..a8ced5ef3 100644
---- a/data/settings-register.json
-+++ b/data/settings-register.json
-@@ -16904,6 +16904,39 @@
-    "retire_after": "",
-    "retired_in": ""
-   },
-+  {
-+   "name": "STRATA_MASK_STATS",
-+   "backends": [
-+    "cuda-hip"
-+   ],
-+   "reads": [
-+    {
-+     "file": "src/program/generate.cpp",
-+     "line": 18224,
-+     "backend": "cuda-hip",
-+     "fn": "getenv"
-+    }
-+   ],
-+   "parse": "flag",
-+   "default_state": "off",
-+   "code_default": null,
-+   "engine_sets": [],
-+   "engine_defaults": [],
-+   "launch_files": [],
-+   "launch_sets": [],
-+   "launch_reads": [],
-+   "doc_mentions": [],
-+   "first_commit": "52922ef5c4",
-+   "first_date": "2026-10-11",
-+   "since": null,
-+   "last_commit": "52922ef5c4",
-+   "last_date": "2026-10-11",
-+   "status": "research",
-+   "owner": "program",
-+   "note": "[fork] mask window statistics for one request: MQ exchanges, rows asked/answered/adopted, MQ round-trip ms, one stderr line when set (src/program/generate.cpp:18222)",
-+   "retire_after": "",
-+   "retired_in": ""
-+  },
-   {
-    "name": "STRATA_MEMORY_LIMIT_MIB",
-    "backends": [
 diff --git a/docs/DETAILS.md b/docs/DETAILS.md
-index cdb60612b..a84b2b9bc 100644
+index 73e86eaab..5c984c645 100644
 --- a/docs/DETAILS.md
 +++ b/docs/DETAILS.md
-@@ -521,6 +521,9 @@ applies at the next start. Network, key, MCP and program keys are not editable t
+@@ -575,6 +575,9 @@ applies at the next start. Network, key, MCP and program keys are not editable t
    guessed: `bash` is not `shell`, and a reordered name (`server1_label_values` for `label_values_mcp_server1`) is not the declared one.
    A call whose envelope drifted by a token (`<=NAME>`,
    `<function:NAME>` or `<NAME>` instead of `<function=NAME>`) is read as the call when NAME is a declared tool.
@@ -126,7 +84,7 @@ index cdb60612b..a84b2b9bc 100644
  - **What the parser repairs, and what it leaves.** A string argument that quotes a whole tool call, or repeats its own
    `</parameter><parameter=NAME>`, stays exact (#4078). A call whose `</function>` was left out is read as the call (#4427), in the
    answer and inside the thinking. An argument the tool declares as an array or an object, or declares nothing for, is read as
-@@ -547,8 +550,9 @@ applies at the next start. Network, key, MCP and program keys are not editable t
+@@ -601,8 +604,9 @@ applies at the next start. Network, key, MCP and program keys are not editable t
    there a call for an undeclared name is returned as a `tool_use`: Claude Code runs it, where text ended the turn.
  - JSON output: `response_format: {"type":"json_object"}` or `{"type":"json_schema", ...}` on `/v1/chat/completions`. The schema
    must accept only JSON objects at its root (`"type":"object"`, or `anyOf`/`oneOf` of object schemas). Local `#` references
@@ -138,9 +96,9 @@ index cdb60612b..a84b2b9bc 100644
    without it the answer is only checked to be one JSON object. Malformed output returns **502** with
    `error.code: structured_output_failed`, an invalid schema **400**. JSON formats combined with tools or MCP are refused.
    Streaming buffers the answer and emits content only after validation. Math answers often hold LaTeX such as `\alpha`, which is
-@@ -613,6 +617,37 @@ applies at the next start. Network, key, MCP and program keys are not editable t
-   `STRATA_NAN_INJECT=<n>[,<n>...]` flags the n-th checked window to test the path. The one-shot command line and the
-   Intel (SYCL) port do not check.
+@@ -690,6 +694,37 @@ applies at the next start. Network, key, MCP and program keys are not editable t
+   cold prompt tokens then finished with no non-finite logits and nothing to clear, where the previous build poisoned
+   on about seven of eight.
  
 +This is **schema prompting followed by server validation** on the ordinary path. When the engine takes token masks
 +(its INFO line says `token_mask=1`) and the Python package `llguidance` is installed (setup adds it), the chat
@@ -176,11 +134,11 @@ index cdb60612b..a84b2b9bc 100644
  ### Context and limits
  
  - Context is chosen in setup (8K-262K). Requests longer than that are refused, never cut silently.
-diff --git a/include/strata/core/token_mask.hpp b/include/strata/core/token_mask.hpp
+diff --git a/engine/include/strata/core/token_mask.hpp b/engine/include/strata/core/token_mask.hpp
 new file mode 100644
 index 000000000..752ed44dc
 --- /dev/null
-+++ b/include/strata/core/token_mask.hpp
++++ b/engine/include/strata/core/token_mask.hpp
 @@ -0,0 +1,162 @@
 +// include/strata/core/token_mask.hpp - serve's constrained decoding (serve/constrain.py), the engine's half.
 +//
@@ -344,10 +302,10 @@ index 000000000..752ed44dc
 +}
 +
 +}  // namespace strata::core
-diff --git a/include/strata/core/verify.hpp b/include/strata/core/verify.hpp
-index fb8cf1008..aac2e3589 100644
---- a/include/strata/core/verify.hpp
-+++ b/include/strata/core/verify.hpp
+diff --git a/engine/include/strata/core/verify.hpp b/engine/include/strata/core/verify.hpp
+index b142101ec..3fb2d1d91 100644
+--- a/engine/include/strata/core/verify.hpp
++++ b/engine/include/strata/core/verify.hpp
 @@ -195,6 +195,24 @@ public:
      /// picks are discarded - a prompt read through windows commits every token - so they cost no sampler launch
      /// or sync and never read a history staged for another position.
@@ -373,33 +331,33 @@ index fb8cf1008..aac2e3589 100644
  
      /// LAYER SPLIT (multi-GPU): this verifier runs layers [layer_begin, layer_end) of every window.  A stage that
      /// does not start at layer 0 takes its residual from `handoff_in` instead of embedding the tokens; a stage that
-diff --git a/metal/CMakeLists.txt b/metal/CMakeLists.txt
-index deb6215fb..a420010de 100644
---- a/metal/CMakeLists.txt
-+++ b/metal/CMakeLists.txt
-@@ -116,7 +116,8 @@ file(GLOB STRATA_METAL_ENGINE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_D
+diff --git a/engine/metal/CMakeLists.txt b/engine/metal/CMakeLists.txt
+index d2714b31d..120ed1ad4 100644
+--- a/engine/metal/CMakeLists.txt
++++ b/engine/metal/CMakeLists.txt
+@@ -154,7 +154,8 @@ file(GLOB STRATA_METAL_ENGINE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_D
+ 
  add_library(strata_metal_host STATIC ${STRATA_METAL_HOST_SOURCES})
- target_include_directories(strata_metal_host PUBLIC ${STRATA_ROOT}/include ${S}/core ${STRATA_ROOT}/third_party/ggml
-                            ${_strata_ggml_root}/ggml/include ${_strata_ggml_root}/ggml/src ${_strata_ggml_root}/ggml/src/ggml-cpu)
--target_compile_definitions(strata_metal_host PUBLIC STRATA_NATIVE_EXPERTS=1 STRATA_HAVE_DFLASH2=1 STRATA_VERSION="0.1.60-metal")
-+set(STRATA_FORK_ENGINE_VERSION "0.1.60" CACHE STRING "Fork engine package version")
+ target_include_directories(strata_metal_host PUBLIC ${STRATA_ROOT}/include ${S}/core ${STRATA_ROOT}/third_party/ggml)
+-target_compile_definitions(strata_metal_host PUBLIC STRATA_NATIVE_EXPERTS=1 STRATA_HAVE_DFLASH2=1 STRATA_VERSION="0.1.70-metal")
++set(STRATA_FORK_ENGINE_VERSION "0.1.70" CACHE STRING "Fork engine package version")
 +target_compile_definitions(strata_metal_host PUBLIC STRATA_NATIVE_EXPERTS=1 STRATA_HAVE_DFLASH2=1 STRATA_VERSION="${STRATA_FORK_ENGINE_VERSION}-metal")
  target_compile_options(strata_metal_host PRIVATE -Wno-unused-parameter -Wno-deprecated-declarations)
- target_link_libraries(strata_metal_host PUBLIC strata_gpu_metal ggml-cpu ggml-base)
- if(STRATA_OWN_CPU_QUANT)
-diff --git a/metal/src/engine/window.cpp b/metal/src/engine/window.cpp
-index 76baad244..cbca4972b 100644
---- a/metal/src/engine/window.cpp
-+++ b/metal/src/engine/window.cpp
-@@ -27,6 +27,7 @@
+ target_link_libraries(strata_metal_host PUBLIC strata_gpu_metal)
+ if(TARGET ggml-base)   # the ggml-cpu pool (STRATA_OWN_CPU_QUANT=OFF) or a test build: ggml's headers and libraries, as before
+diff --git a/engine/metal/src/engine/window.cpp b/engine/metal/src/engine/window.cpp
+index 78a99311d..661574ad3 100644
+--- a/engine/metal/src/engine/window.cpp
++++ b/engine/metal/src/engine/window.cpp
+@@ -29,6 +29,7 @@
  #include "strata/core/layer.hpp"
  #include "strata/core/conversation_cache.hpp"
  #include "strata/core/session.hpp"
 +#include "strata/core/token_mask.hpp"
  #include "strata/kernels/ngram.hpp"
- #include "strata/kernels/sampler.hpp"
- namespace strata::gpu { void* host_view(const void* device_pointer); }
-@@ -246,6 +247,11 @@ public:
+ #include "strata/kernels/rope.hpp"
+ #include "strata/kernels/rope_scaling.hpp"
+@@ -252,6 +253,11 @@ public:
      // history, Tn rows of hist_len tokens (the last penalty_last_n of a row count, -1 = unused), read when the window's rows are sampled.
      void set_sampling(const strata::kernels::SamplerParams* sp, const int32_t* hist, int hist_len);
      bool sample_rows(int Tn, int32_t* out, std::string& err);
@@ -411,7 +369,7 @@ index 76baad244..cbca4972b 100644
      bool sample_slot_row(int row, const strata::kernels::SamplerParams& sp, const int32_t* hist, int hist_len, int32_t* tok, std::string& err);   // one slot's row of a batch window, its own params
      bool sample_run(int row0, int n, const strata::kernels::SamplerParams& sp, const int32_t* hist, int hl, std::string& err);   // after run(): replaces out[0..Tn) (and tokout_) by the sampled tokens
      bool copy_logits(int t, float* host) const;
-@@ -3359,6 +3365,30 @@ bool Window::sample_rows(int Tn, int32_t* out, std::string& err) {
+@@ -3502,6 +3508,30 @@ bool Window::sample_rows(int Tn, int32_t* out, std::string& err) {
      return true;
  }
  
@@ -442,7 +400,7 @@ index 76baad244..cbca4972b 100644
  bool Window::sample_slot_row(int row, const strata::kernels::SamplerParams& sp, const int32_t* hist, int hist_len, int32_t* tok, std::string& err) {
      if (row < 0 || row >= MAXT) return true;
      if (!sample_run(row, 1, sp, hist, hist_len, err)) return false;
-@@ -3504,13 +3534,22 @@ bool window_sample_slot_row(void* w, int row, const strata::kernels::SamplerPara
+@@ -3647,13 +3677,22 @@ bool window_sample_slot_row(void* w, int row, const strata::kernels::SamplerPara
  void window_set_sampling(void* w, const strata::kernels::SamplerParams* sp, const int32_t* hist, int hist_len) {
      ((Window*) w)->set_sampling(sp, hist, hist_len);
  }
@@ -466,10 +424,534 @@ index 76baad244..cbca4972b 100644
  }
  void window_reset(const strata::core::SessionState* ss) {
      if (g_the_window == nullptr || !g_the_window->ready()) return;
-diff --git a/requirements.txt b/requirements.txt
+diff --git a/engine/src/core/verify.cpp b/engine/src/core/verify.cpp
+index 200ee638d..7a27a356e 100644
+--- a/engine/src/core/verify.cpp
++++ b/engine/src/core/verify.cpp
+@@ -16,6 +16,7 @@
+ #include "strata/core/window_evict.hpp"
+ #include "strata/core/expert_nibble.hpp"
+ #include "strata/core/pin_budget.hpp"
++#include "strata/core/token_mask.hpp"
+ #if defined(STRATA_VERIFY_HGL)
+ #include "strata/core/host_graph_launch.hpp"
+ #endif
+@@ -107,6 +108,7 @@ bool window_run(void* w, int T, const int32_t* tokens, int64_t pos0, bool head,
+ bool window_commit(void* w, int n_keep, std::string& err);
+ bool window_copy_logits(void* w, int t, float* host);
+ void window_set_sampling(void* w, const strata::kernels::SamplerParams* sp, const int32_t* hist, int hist_len);
++void window_set_token_mask(void* w, const uint32_t* words, int64_t n_words, int rows);
+ const float* window_logits(void* w, int t);   // row t of the last window's head logits, null past its rows (#879)
+ bool window_sample_slot_row(void* w, int row, const strata::kernels::SamplerParams& sp, const int32_t* hist, int hist_len, int32_t* tok, std::string& err);
+ bool window_init_slots(void* w, const std::vector<strata::core::SessionState*>& slots, std::string& err);
+@@ -3803,6 +3805,11 @@ bool Verifier::run(int T, const int32_t* tokens, int64_t pos0, PoolMultiFn pool,
+             strata::metal_engine::window_set_sampling(metal_, nullptr, nullptr, 0);
+         }
+     }
++    strata::metal_engine::window_set_token_mask(metal_, tmask_, tmask_words_, tmask_rows_);
++    struct MetalMaskBorrow {
++        void* window;
++        ~MetalMaskBorrow() { strata::metal_engine::window_set_token_mask(window, nullptr, 0, 0); }
++    } mask_borrow{metal_};
+     if (!strata::metal_engine::window_run(metal_, T, tokens, pos0, head_sampling_, out, err)) return false;
+     // #879 on Metal: the CUDA path records the fact with its device row check inside run(); this branch returned
+     // before note_nonfinite, so a window whose logits had gone non-finite streamed the sampler's token-0 "no
+@@ -4189,6 +4196,36 @@ bool Verifier::run(int T, const int32_t* tokens, int64_t pos0, PoolMultiFn pool,
+         if (tap_split_ && !batch_rec_) tap_write(T, tokens, pos0);
+         return true;
+     }
++    // ---- 4-1/4-2: serve's token mask (token_mask.hpp), all of the window's mask rows.  The mask is applied to
++    // the head logits BEFORE the request's sampler runs, so every pick reads the masked distribution: plain
++    // sampling and the greedy argmax directly, and the STRATA_SPEC_PROB path through sample_tokens_spec - that
++    // path judges the drafts by rejection sampling against THESE logits, so the same accept rule the free MTP
++    // path uses applies to the masked target automatically (a draft the mask forbids has masked probability 0
++    // and is always rejected; the residual is drawn from the masked distribution).  Host-side for now: D2H the
++    // mask's rows, set the outside tokens to kMaskedLogit, H2D them back - the row-0 dance of mask=1 widened.
++    // tmask_ holds tmask_rows_ rows of tmask_words_ words (the MKN layout); row t is words + t * n_words.
++    const bool tmask_on = tmask_ != nullptr && head_logits_ != nullptr && n_vocab_ > 0;
++    const int tmask_rows = tmask_on ? std::min(tmask_rows_ > 0 ? tmask_rows_ : 1, T) : 0;   // 2-arg call: 1 row
++    if (tmask_on) {
++        const size_t row_bytes = (size_t) n_vocab_ * sizeof(float);
++        const size_t bytes = (size_t) tmask_rows * row_bytes;
++        tmask_row_.resize((size_t) tmask_rows * n_vocab_);
++        if (cudaMemcpyAsync(tmask_row_.data(), head_logits_, bytes, cudaMemcpyDeviceToHost, cs_) != cudaSuccess ||
++            cudaStreamSynchronize(cs_) != cudaSuccess) {
++            err = "verify: reading the head logits for the token mask failed";
++            return false;
++        }
++        for (int t = 0; t < tmask_rows; ++t)
++            if (mask_apply_row(tmask_row_.data() + (size_t) t * n_vocab_, n_vocab_,
++                               tmask_ + (int64_t) t * tmask_words_, tmask_words_) == 0) {
++                err = "verify: the token mask allows no token (row " + std::to_string(t) + ")";
++                return false;
++            }
++        if (cudaMemcpyAsync(head_logits_, tmask_row_.data(), bytes, cudaMemcpyHostToDevice, cs_) != cudaSuccess) {
++            err = "verify: writing the masked head logits failed";
++            return false;
++        }
++    }
+     const bool sampled = !sampling_.greedy && sampling_.temperature > 0.0f;
+     if (head_sampling_ && (sampled || hist_d_ != nullptr || sampling_.logit_bias != nullptr)) {
+         ensure_full_logits(T, false);
+@@ -4231,6 +4268,39 @@ bool Verifier::run(int T, const int32_t* tokens, int64_t pos0, PoolMultiFn pool,
+             err = "verify: the head sampling failed";
+             return false;
+         }
++    } // <- head sampling ends here
++    if (tmask_on) {   // 4-2: the mask's rows read the masked logits above.  A sampled/penalized request was
++                      // already picked there; a greedy one (or a window whose head sampling is off) picks here,
++                      // with the request's own sampler - the masked argmax for greedy, exact per row.
++        if (!(head_sampling_ && (sampled || hist_d_ != nullptr))) {
++            SamplerParams msp = sampling_;
++            msp.counter = (uint64_t) pos0;
++            sample_tokens(head_logits_, tmask_rows, (int) n_vocab_, hist_d_, hist_len_, msp, m_out_, cs_);
++            if (cudaStreamSynchronize(cs_) != cudaSuccess) {
++                err = "verify: the masked head sampling failed";
++                return false;
++            }
++        }
++        {   // the sampler's inverse-CDF can fall past the allowed tokens on rounding: never emit a masked one
++            volatile int32_t* o = (volatile int32_t*) h_out_;
++            for (int t = 0; t < tmask_rows; ++t) {
++                if (mask_allows(tmask_ + (int64_t) t * tmask_words_, tmask_words_, o[t])) continue;
++                const int32_t best = mask_argmax(tmask_row_.data() + (size_t) t * n_vocab_, n_vocab_,
++                                                 tmask_ + (int64_t) t * tmask_words_, tmask_words_);
++                static bool said = false;
++                if (!said) { said = true; std::fprintf(stderr, "strata serve: token mask: row %d: the sampler picked %d outside the mask; took %d (the best allowed)\n", t, (int) o[t], (int) best); }
++                o[t] = best;
++            }
++        }
++        // 4-3 (the part Phase 4 may only point at): the host rewrites above land in the MAPPED h_out_ before
++        // run()'s `out[t] = h_out_[t]` copy a few lines below, so the caller - generate.cpp's adoption loop, the
++        // emitted text and the next window's mtp.draft()/chain_launch input, all read after run() returns -
++        // sees the post-mask picks.  The sites that read h_out_/m_out_ WITHOUT this block are pl_finish() (the
++        // pipelined window: no mask block at all - safe today only because generate.cpp forces a masked
++        // request serial, pl_serial(req_mask)) and run_slots/run_slot_rows (the batch path, which never takes
++        // the mask).  If a later change pipelines or batches a masked window, the next window's MTP draft
++        // computation must not read m_out_/head_logits_ before these host writes are ordered - that ordering
++        // guarantee is Phase 5's (t_272c470b), not to be fixed here.
+     }
+     if (measure) {
+         for (int t = 0; t < T; ++t)
+diff --git a/engine/src/program/generate.cpp b/engine/src/program/generate.cpp
+index af2724f6a..4945110e6 100644
+--- a/engine/src/program/generate.cpp
++++ b/engine/src/program/generate.cpp
+@@ -229,6 +229,7 @@ bool draft_vocab_whole_head();       // STRATA_METAL_DRAFT_VOCAB=full
+ #include <cstdlib>
+ #include <cstring>
+ #include <filesystem>
++#include "strata/core/token_mask.hpp"
+ #include <fstream>
+ #include <sstream>
+ #include <exception>
+@@ -16202,7 +16203,7 @@ int main(int argc, char** argv) {
+                         "mtp_max=%d lookup=%d vram_free_mib=%lld cvec=%s arena_mib=%lld pool_workers=%d pcie_frac=%.2f "
+                         "spec_min_p=%.2f conversation_cache_mib=%lld conversation_cache_slots=%d "
+                         "conversation_cache_min_free_mib=%lld conversation_cache_min_tokens=%lld "
+-                        "tail_role_token=%lld vram_elastic=%d "
++                        "tail_role_token=%lld vram_elastic=%d token_mask=2 "
+                         "prefill_cap=%lld prefill_stages=%d stream_all_min=%lld prefill_pipe=%g%s engine=" STRATA_VERSION "\n",
+                         (long long) o.max_context, o.kv.c_str(),
+                         (long long) (g.n_qsa_layers() > 0 && ss.qsa_states[ss.qsa_primary()].kv_mode == 1
+@@ -18852,6 +18853,7 @@ int main(int argc, char** argv) {
+             // a parked conversation holding it stays parked) and a later request that resumes from it does not park the
+             // branch it leaves: N queries cost one prefix, not N.  Absent = as before.
+             int64_t req_pin = 0;
++            bool req_mask = false;   // mask=1: serve/constrain.py answers MQ before every window (token_mask.hpp)
+             // hold=N:ID (the server's thinking budget, GEN only): end the request after N emitted tokens unless token ID
+             // (</think>) came first, with the session at exactly what was emitted (serve_hold_remaining); DONE says "hold".
+             // Absent = as before.  An older engine skips the key (unknown keys are skipped), and says no "hold" in READY.
+@@ -18922,6 +18924,7 @@ int main(int argc, char** argv) {
+                     else if (key == "pcie_frac") { req_pcie_frac = std::clamp((double) fv, 0.0, 1.0); req_pcie_set = true; }
+                     else if (key == "spec_min_p") { req_spec_min_p = std::clamp((double) fv, 0.0, 1.0); req_min_p_set = true; }
+                     else if (key == "draft") req_draft = tok.substr(eq + 1);
++                    else if (key == "mask") req_mask = std::atoi(tok.c_str() + eq + 1) != 0;
+                     else if (key == "pipe") req_pipe = std::max(0.0, (double) fv);
+                     else if (key == "aux_cpus") req_aux_cpus = std::atoi(tok.c_str() + eq + 1) != 0 ? 1 : 0;
+                     else if (key == "slot_read") req_slot_read = std::atoi(tok.c_str() + eq + 1) != 0;
+@@ -21791,6 +21794,11 @@ int main(int argc, char** argv) {
+             double dt_adapt_wait = 0, dt_adapt_join = 0;   // the tier's wait before a window / join after the draft (ms, summed)
+             const int64_t dt_sw0 = ajob ? a_swapped : adapt_nswaps;
+             int64_t dec_windows = 0, dec_T = 0;
++            // STRATA_MASK_STATS=1 (plan 3-4): this request's mask windows - MQ exchanges, the average rows asked
++            // for and answered, the average tokens adopted, the MQ round-trip ms per exchange
++            static const bool mask_stats = std::getenv("STRATA_MASK_STATS") != nullptr;
++            int64_t mk_exch = 0, mk_asked = 0, mk_rows = 0, mk_take = 0;
++            double mk_ms = 0.0;
+             const int64_t decode_hits0 = drive.d.cache_hits;
+             // CS-T: the RAM and file tiers of this request (the mmap source; 0 with the arena)
+             const int64_t ram0 = src.ram_reads(), files0 = src.file_reads();
+@@ -21811,7 +21819,8 @@ int main(int argc, char** argv) {
+             const bool pl_want = pipe && pl_pw >= 2 && pl_snap_ok;
+             const char* pl_serial = !pl_want ? nullptr
+                                   : hist_n > 0 ? "repetition penalties (penalty_last_n)"
+-                                  : mtp.coupled() ? "coupled draft sampling" : nullptr;
++                                  : mtp.coupled() ? "coupled draft sampling"
++                                  : req_mask ? "a JSON response format (token mask)" : nullptr;
+             if (pl_serial != nullptr) {   // said once per reason
+                 static std::set<std::string> said;
+                 if (said.insert(pl_serial).second)
+@@ -22662,6 +22671,13 @@ int main(int argc, char** argv) {
+             auto draft_df2 = [&](int) -> bool { return false; };
+ #endif
+             if (df2_trace != nullptr) std::fprintf(df2_trace, "# request prompt %lld df2 %d spec %d\n", (long long) n, req_df2 ? 1 : 0, S_mtp);
++            // the mask exchange now lives after the window's candidate and its drafts (plan 3-1): the drafts ride
++            // along on the MQ line and the server's row count shrinks the window (INFO token_mask=2).  The state
++            // persists across windows: an MF line's cut list also ends the NEXT window's drafts (plan 1-4).
++            bool gm_on = false;
++            std::vector<uint32_t> gm_words;
++            std::vector<int32_t> gm_cut;
++            int gm_rows = 0;
+             while (!pl_ran && !cancelled && produced_n < cap_now()) {
+                 int T = 1;
+                 policy.set_context(p);
+@@ -22796,15 +22812,60 @@ int main(int argc, char** argv) {
+                 }
+                 const int T_mtp = T;
+                 T += chain_n;
+-                const bool timed_round = !first_window;
+-                const Clock::time_point round0 = Clock::now();
+-                if (p + T > o.max_context) break;
+                 window[0] = x;
+                 for (int i = 1; i < T_mtp; ++i)
+                     window[(size_t) i] = merged     ? (int32_t) ids[(size_t) (p + i)]
+                                          : from_sfx ? sbuf[(size_t) i - 1]
+                                                     : drafts[(size_t) i - 1];
+                 for (int i = 0; i < chain_n; ++i) window[(size_t) (T_mtp + i)] = cbuf[(size_t) i];
++                // 1-4: a draft at a cut id (the end of the thinking, a tool call) ends the candidate there - the row
++                // holding the cut id can still be adopted, nothing past it (12: a think_end inside the window never
++                // lets the rows behind it run unconstrained)
++                if (!gm_cut.empty()) {
++                    for (int i = 1; i < T; ++i) {
++                        bool hit_cut = false;
++                        for (const int32_t c : gm_cut) hit_cut = hit_cut || window[(size_t) i] == c;
++                        if (!hit_cut) continue;
++                        if (i < T_mtp) chain_n = 0;
++                        else chain_n = i - T_mtp + 1;
++                        T = i + 1;
++                        break;
++                    }
++                }
++                // 3-1: the mask exchange, with this window's drafts on the MQ line.  The server looks them through
++                // the grammar and answers one mask row per draft it accepts (MK: one row, MKN: n rows); the row
++                // count is the grammar's own cap on the window.  STOP/cancel keeps its old check position.
++                gm_on = false;
++                gm_words.clear();
++                gm_cut.clear();
++                gm_rows = 0;
++                const Clock::time_point mq0 = Clock::now();
++                int mq_asked = 1;
++                if (req_mask) {
++                    std::printf("MQ");
++                    for (int i = 1; i < T; ++i) std::printf(" %d", (int) window[(size_t) i]);   // T == 1: a bare MQ
++                    std::printf("\n");
++                    std::fflush(stdout);
++                    mq_asked = T;
++                    std::string gm_line, gm_err;
++                    if (!next_line(gm_line)) { finish = "cancel"; break; }   // the server closed stdin
++                    if (!strata::core::mask_parse_reply_rows(gm_line, gm_on, gm_rows, gm_words, gm_cut, gm_err)) {
++                        std::fprintf(stderr, "strata serve: %s; the request ends\n", gm_err.c_str());
++                        finish = "cancel";
++                        break;
++                    }
++                    if (stop_req.load()) { finish = "cancel"; break; }
++                    if (gm_on && T > gm_rows) T = gm_rows;   // 3-1/5: T = min(T_cand, rows)
++                }
++                if (req_mask && mask_stats) {   // 3-4
++                    ++mk_exch;
++                    mk_asked += mq_asked;
++                    mk_rows += gm_on ? gm_rows : 0;
++                    mk_ms += std::chrono::duration<double, std::milli>(Clock::now() - mq0).count();
++                }
++                const bool timed_round = !first_window;
++                const Clock::time_point round0 = Clock::now();
++                if (p + T > o.max_context) break;
+                 if (!keep_sync()) { std::printf("ERR %s\n", err.c_str()); return 1; }
+                 drive.d.layers = 0;
+                 drive.d.experts = 0;
+@@ -22979,6 +23040,20 @@ int main(int argc, char** argv) {
+                     return 1;
+                 }
+                 tr("window", p, T);
++                // plan 7 (Phase 5, case A): the mask's rows go to verify whole - verify masks min(rows, T)
++                // rows (4-1/4-2), so every row of a multi-row window, the bonus row a included, picks from the
++                // masked distribution (case C).  No chain fix is needed: a masked request is forced serial
++                // (pl_serial "a JSON response format (token mask)" ~line 9818), so the pipelined
++                // chain_launch/chain_poll/set_source_R (10330-10355) never see a masked window; the serial
++                // drafter reads mtp.draft(T, outv...) ~10610, and outv is ver.run()'s post-mask out[] copy -
++                // the host re-picks land in the mapped h_out_ before that copy (verify.cpp mask block
++                // 2039-2120, plan 4-3), so the next window drafts from the tokens actually emitted, never the
++                // pre-mask argmax (case B does not apply).  R commit: acceptance compares the drafts against
++                // the masked outv below, so a mask rewrite at row t caps a at t and ver.commit(a + 1) commits
++                // exactly the rows whose inputs match the emitted tokens.
++                const int64_t gm_n_words = gm_on && gm_rows > 0 ? (int64_t) gm_words.size() / gm_rows : 0;
++                ver.set_token_mask(gm_on ? gm_words.data() : nullptr, gm_on ? gm_n_words : 0,
++                                   gm_on ? gm_rows : 1);
+                 const Clock::time_point tw0 = Clock::now();
+                 // STRATA_SPEC_PROB: the MTP drafts' distributions q, judged by rejection sampling (core/spec_prob.hpp);
+                 // a suffix window and the lookup chain's tail are point masses and keep the exact-match rule
+@@ -23028,6 +23103,8 @@ int main(int argc, char** argv) {
+                 }
+                 int a = merged ? T - 1 : 0;   // a merged window commits every row, as the prompt windows do
+                 while (a < T - 1 && window[(size_t) a + 1] == outv[(size_t) a]) ++a;
++                if (gm_on) ver.set_token_mask(nullptr, 0);
++                a = strata::core::mask_cut_accepted(outv.data(), a, gm_cut);   // free window: nothing past </think>
+                 if (fol != nullptr && fol_lp != nullptr) {   // rows 0..a have valid logits (their inputs are the accepted tokens)
+                     std::vector<int32_t> fol_tg((size_t) a + 1, -1);
+                     for (int i = 0; i <= a; ++i) {
+@@ -23105,6 +23182,7 @@ int main(int argc, char** argv) {
+                 if (!merged) {   // (a merged window's rows are prompt tokens, not drafts)
+                     draft_offered += T - 1;
+                     draft_accepted += a;
++                    if (req_mask && mask_stats) mk_take += a + 1;   // 3-4: adopted tokens per mask window
+                 }
+                 const bool initial_round = first_window;   // a single-row window: no proposal to learn from
+                 first_window = false;
+@@ -23390,6 +23468,13 @@ int main(int argc, char** argv) {
+                 }
+             }
+             if (drive.d.fs) std::fprintf(stderr, "strata serve: %s\n", drive.d.fs->report().c_str());
++            if (mask_stats && mk_exch > 0) {   // 3-4: one line per request, STRATA_MASK_STATS=1
++                const double w = (double) mk_exch;
++                std::fprintf(stderr, "strata mask stats: %lld MQ exchanges, avg rows asked %.2f, avg rows back %.2f, "
++                                     "avg adopted %.2f, MQ round-trip %.2f ms\n",
++                             (long long) mk_exch, (double) mk_asked / w, (double) mk_rows / w, (double) mk_take / w,
++                             mk_ms / w);
++            }
+             if (!cancelled) {
+                 // a prompt stopped halfway leaves the session somewhere between two chunks: nothing to continue from
+                 // (the checkpoints taken while reading it are still good)
+diff --git a/engine/sycl/include/strata/core/verify.hpp b/engine/sycl/include/strata/core/verify.hpp
+index 7517aa683..6a381883a 100644
+--- a/engine/sycl/include/strata/core/verify.hpp
++++ b/engine/sycl/include/strata/core/verify.hpp
+@@ -119,6 +119,17 @@ public:
+     /// picks are discarded - a prompt read through windows commits every token - so they cost no sampler launch
+     /// or sync and never read a history staged for another position.
+     void set_head_sampling(bool on) { head_sampling_ = on; if (next_) next_->set_head_sampling(on); }
++    /// serve's constrained decoding (token_mask.hpp): the next run() sets every head logit of row 0 outside the
++    /// mask to kMaskedLogit and samples row 0 again with the request's sampling.  The engine sets it for a T = 1
++    /// window and clears it after (null).  `words` must stay alive until then.
++    void set_token_mask(const uint32_t* words, int64_t n_words) {
++        tmask_ = words;
++        tmask_words_ = n_words;
++        if (next_) next_->set_token_mask(words, n_words);
++    }
++    const uint32_t* tmask_ = nullptr;
++    int64_t tmask_words_ = 0;
++    std::vector<float> tmask_row_;
+ 
+     /// LAYER SPLIT (multi-GPU): this verifier runs layers [layer_begin, layer_end) of every window.  A stage that
+     /// does not start at layer 0 takes its residual from `handoff_in` instead of embedding the tokens; a stage that
+diff --git a/engine/sycl/src/core/verify.cpp b/engine/sycl/src/core/verify.cpp
+index 3e8746f92..c3bcc4afe 100644
+--- a/engine/sycl/src/core/verify.cpp
++++ b/engine/sycl/src/core/verify.cpp
+@@ -11,6 +11,7 @@
+ #include "strata/kernels/dflash2.hpp"
+ #include "strata/core/remote_expert_opt.hpp"
+ #include "strata/core/dma_batch.hpp"
++#include "strata/core/token_mask.hpp"
+ #include "strata/workload_trace.hpp"
+ #if defined(_WIN32)
+ #include <intrin.h>
+@@ -2954,6 +2955,29 @@ bool Verifier::run(int T, const int32_t *tokens, int64_t pos0, PoolMultiFn pool,
+             err = !samp_err.empty() ? ("verify: " + samp_err) : std::string("verify: the head sampling failed");
+             return false;
+         }
++    } // <- head sampling ends here
++    if (tmask_ != nullptr && head_logits_ != nullptr && n_vocab_ > 0) {   // serve's token mask: row 0 (T = 1)
++        tmask_row_.resize((size_t) n_vocab_);
++        const size_t bytes = (size_t) n_vocab_ * sizeof(float);
++        cs_->memcpy(tmask_row_.data(), head_logits_, bytes).wait();
++        if (mask_apply_row(tmask_row_.data(), n_vocab_, tmask_, tmask_words_) == 0) {
++            err = "verify: the token mask allows no token";
++            return false;
++        }
++        SamplerParams msp = sampling_;
++        msp.counter = (uint64_t) pos0;
++        cs_->memcpy(head_logits_, tmask_row_.data(), bytes).wait();
++        sample_tokens(head_logits_, 1, (int) n_vocab_, hist_d_, hist_len_, msp, m_out_, cs_);
++        cs_->wait();
++        {   // the sampler's inverse-CDF can fall past the allowed tokens on rounding: never emit a masked one
++            volatile int32_t* o = (volatile int32_t*) h_out_;
++            if (!mask_allows(tmask_, tmask_words_, o[0])) {
++                const int32_t best = mask_argmax(tmask_row_.data(), n_vocab_, tmask_, tmask_words_);
++                static bool said = false;
++                if (!said) { said = true; std::fprintf(stderr, "strata serve: token mask: the sampler picked %d outside the mask; took %d (the best allowed)\n", (int) o[0], (int) best); }
++                o[0] = best;
++            }
++        }
+     }
+     for (int t = 0; t < T; ++t) out[t] = ((volatile int32_t*) h_out_)[t];
+     // STRATA_LOGITS_DUMP=<path> (debug tap, off by default; src/core/verify.cpp's, for the gate-2 judge of the Qwen4 shapes): the window's
+diff --git a/engine/sycl/src/program/generate.cpp b/engine/sycl/src/program/generate.cpp
+index 6254b9fc1..f142ecf28 100644
+--- a/engine/sycl/src/program/generate.cpp
++++ b/engine/sycl/src/program/generate.cpp
+@@ -142,6 +142,7 @@ namespace strata::prefill { void set_nonresident_share(double share); }   // SYC
+ #include <cstring>
+ #include <filesystem>
+ #include <system_error>
++#include "strata/core/token_mask.hpp"
+ #include <fstream>
+ #include <sstream>
+ #include <string>
+@@ -9524,7 +9525,7 @@ int main(int argc, char **argv) try {
+                         "expert_slots_primary=%lld expert_cache_primary_mib=%lld spec=%d "
+                         "mtp_max=%d lookup=%d vram_free_mib=%lld cvec=%s arena_mib=%lld pool_workers=%d pcie_frac=%.2f "
+                         "spec_min_p=%.2f conversation_cache_mib=%lld conversation_cache_slots=%d "
+-                        "conversation_cache_min_free_mib=%lld tail_role_token=%lld vram_elastic=%d%s engine=" STRATA_VERSION "\n",
++                        "conversation_cache_min_free_mib=%lld tail_role_token=%lld vram_elastic=%d%s token_mask=1 engine=" STRATA_VERSION "\n",
+                         (long long) o.max_context, o.kv.c_str(),
+                         (long long) (g.n_qsa_layers() > 0 && ss.qsa_states[ss.qsa_primary()].kv_mode == 1
+                                          ? ss.qsa_states[ss.qsa_primary()].n_slots * 4 : 0),
+@@ -10542,6 +10543,7 @@ int main(int argc, char **argv) try {
+             int req_penalty_last_n = 0;
+             long long req_pen_from = -1;   // pen_from=N: this request continues one that began at token N (the last token of the original prompt): the penalty window starts there
+             int req_cvec = 1;   // cvec=0|1: a loaded control vector for this request (on when absent)
++            bool req_mask = false;   // mask=1: serve/constrain.py answers MQ before every window (token_mask.hpp)
+             // SYCL port: logprobs=K (0..20) - after each "T id" an "LP logprob id:logprob ..." line with the token's
+             // log-probability and the K most likely tokens', from the verify window's head logits (before sampling,
+             // penalties and temperature). -1 (absent): no LP lines; a server that does not ask never sees one.
+@@ -10598,6 +10600,7 @@ int main(int argc, char **argv) try {
+                     }
+                     else if (key == "pcie_frac") req_pcie_frac = std::clamp((double) fv, 0.0, 1.0);
+                     else if (key == "spec_min_p") req_spec_min_p = std::clamp((double) fv, 0.0, 1.0);
++                    else if (key == "mask") req_mask = std::atoi(tok.c_str() + eq + 1) != 0;
+                     else if (key == "img_keys") {
+                         req_img_keys.clear();
+                         const char* q = tok.c_str() + eq + 1;
+@@ -11784,7 +11787,8 @@ int main(int argc, char **argv) try {
+             const bool pl_want = pipe && pl_pw >= 2 && pl_snap2[0] != nullptr;
+             const char* pl_serial = !pl_want ? nullptr
+                                   : hist_n > 0 ? "repetition penalties (penalty_last_n)"
+-                                  : mtp.coupled() ? "coupled draft sampling" : nullptr;
++                                  : mtp.coupled() ? "coupled draft sampling"
++                                  : req_mask ? "a JSON response format (token mask)" : nullptr;
+             if (pl_serial != nullptr) {   // said once per reason
+                 static std::set<std::string> said;
+                 if (said.insert(pl_serial).second)
+@@ -12668,6 +12672,22 @@ int main(int argc, char **argv) try {
+                 return true;
+             };
+             while (!pl_ran && !cancelled && produced_n < max_new) {
++                // serve/constrain.py: the server's token mask for this window (token_mask.hpp); MF = free, MK = masked
++                bool gm_on = false;
++                std::vector<uint32_t> gm_words;
++                std::vector<int32_t> gm_cut;
++                if (req_mask) {
++                    std::printf("MQ\n");
++                    std::fflush(stdout);
++                    std::string gm_line, gm_err;
++                    if (!next_line(gm_line)) { finish = "cancel"; break; }   // the server closed stdin
++                    if (!strata::core::mask_parse_reply(gm_line, gm_on, gm_words, gm_cut, gm_err)) {
++                        std::fprintf(stderr, "strata serve: %s; the request ends\n", gm_err.c_str());
++                        finish = "cancel";
++                        break;
++                    }
++                    if (stop_req.load()) { finish = "cancel"; break; }
++                }
+                 bool dfr_lookup = false;
+                 int dfr_T = 0, dfr_match = 0;
+                 if (df2_deferred) {   // the draft skipped for a long lookup match: the lookup if the policy takes it, else the draft now (same taps and rows)
+@@ -12693,12 +12713,13 @@ int main(int argc, char **argv) try {
+                     wr.draft_conf = o.draft_conf; wr.dprob = dprob.data();
+                     T = strata::spec::choose_window(wr);
+                 }
++                if (gm_on) T = 1;   // a masked window is one row (token_mask.hpp): the mask exchange's reply governs
+                 if (first_window) T = 1;
+                 // a repeat of earlier context (prompt lookup) where the MTP's own first guess agrees: the policy takes it
+                 // when its expected tokens per ms, from the measured acceptance and window costs, beat the MTP window's
+                 bool from_sfx = false;
+                 int sfx_match = 0;
+-                if (o.suffix_draft > 0 && !first_window) {
++                if (!gm_on && o.suffix_draft > 0 && !first_window) {
+                     const int k = sfx.propose(S - 1, sbuf.data());
+                     sfx_match = sfx.last_match();
+                     if (k > 0 && (!draft_on || sbuf[0] == drafts[0])) {
+@@ -12706,13 +12727,13 @@ int main(int argc, char **argv) try {
+                         if (pk.lookup) { T = pk.t; from_sfx = true; }
+                     }
+                 }
+-                if (dfr_lookup) {   // the lookup window chosen before the draft (the draft was skipped)
++                if (dfr_lookup && !gm_on) {   // the lookup window chosen before the draft (the draft was skipped); never under the mask: a masked window is one row (token_mask.hpp)
+                     sfx.propose(S - 1, sbuf.data());
+                     T = dfr_T; from_sfx = true; sfx_match = dfr_match;
+                 }
+                 // --lookup-chain: what followed an earlier occurrence of the context + the MTP's drafts, after them
+                 int chain_n = 0, cm = 0;
+-                if (o.lookup_chain > 0 && !first_window && !from_sfx && T < S) {
++                if (!gm_on && o.lookup_chain > 0 && !first_window && !from_sfx && T < S) {
+                     int csrc = -1;
+                     const int nt = chain_tail(sfx, drafts.data(), T - 1, ctail);
+                     chain_n = strata::spec::propose_from_sources(lookup_src, ctail.data(), nt, T - 1,
+@@ -12770,6 +12791,7 @@ int main(int argc, char **argv) try {
+                 tr("window", p, T);
+                 strata::workload_trace::set_context(p, T, -1);
+                 strata::workload_trace::Scope verify_trace("decode.verify", nullptr, T);
++                ver.set_token_mask(gm_on ? gm_words.data() : nullptr, gm_on ? (int64_t) gm_words.size() : 0);
+                 const Clock::time_point tw0 = Clock::now();
+                 if (!ver.run(T, window.data(), p, win_pool_fn, win_pool_user, outv.data(), err) || drive.d.failed) {
+                     const char* msg = drive.d.failed && drive.d.fail ? drive.d.fail : err.c_str();
+@@ -12787,6 +12809,8 @@ int main(int argc, char **argv) try {
+                 }
+                 int a = 0;
+                 while (a < T - 1 && window[(size_t) a + 1] == outv[(size_t) a]) ++a;
++                if (gm_on) ver.set_token_mask(nullptr, 0);
++                a = strata::core::mask_cut_accepted(outv.data(), a, gm_cut);   // free window: nothing past </think>
+                 if (!fol.empty() && fol_lp != nullptr && !ver.window_logprobs(fol_tgt, a + 1, produced_n, -1, fol_lp, err)) {
+                     std::printf("ERR %s\n", err.c_str());
+                     return 1;
+diff --git a/terminal/data/settings-register.json b/terminal/data/settings-register.json
+index b4f9de584..076bd8af9 100644
+--- a/terminal/data/settings-register.json
++++ b/terminal/data/settings-register.json
+@@ -27001,6 +27001,39 @@
+    "retire_after": "",
+    "retired_in": ""
+   },
++  {
++   "name": "STRATA_MASK_STATS",
++   "backends": [
++    "cuda-hip"
++   ],
++   "reads": [
++    {
++     "file": "engine/src/program/generate.cpp",
++     "line": 18224,
++     "backend": "cuda-hip",
++     "fn": "getenv"
++    }
++   ],
++   "parse": "flag",
++   "default_state": "off",
++   "code_default": null,
++   "engine_sets": [],
++   "engine_defaults": [],
++   "launch_files": [],
++   "launch_sets": [],
++   "launch_reads": [],
++   "doc_mentions": [],
++   "first_commit": "52922ef5c4",
++   "first_date": "2026-10-11",
++   "since": null,
++   "last_commit": "52922ef5c4",
++   "last_date": "2026-10-11",
++   "status": "research",
++   "owner": "program",
++   "note": "[fork] mask window statistics for one request: MQ exchanges, rows asked/answered/adopted, MQ round-trip ms, one stderr line when set (engine/src/program/generate.cpp:18222)",
++   "retire_after": "",
++   "retired_in": ""
++  },
+   {
+    "name": "STRATA_MEGAKERNEL",
+    "backends": [
+diff --git a/terminal/requirements.txt b/terminal/requirements.txt
 index 48aa3b907..dab83d425 100644
---- a/requirements.txt
-+++ b/requirements.txt
+--- a/terminal/requirements.txt
++++ b/terminal/requirements.txt
 @@ -15,6 +15,7 @@ requests==2.34.2
  pillow==13.0.0; python_version >= "3.11"
  pillow==12.3.0; python_version < "3.11"
@@ -478,12 +960,12 @@ index 48aa3b907..dab83d425 100644
  
  # their dependencies
  markupsafe==3.0.3
-diff --git a/serve/constrain.py b/serve/constrain.py
+diff --git a/terminal/serve/constrain.py b/terminal/serve/constrain.py
 new file mode 100644
-index 000000000..66954c3ad
+index 000000000..74bbf74e2
 --- /dev/null
-+++ b/serve/constrain.py
-@@ -0,0 +1,751 @@
++++ b/terminal/serve/constrain.py
+@@ -0,0 +1,763 @@
 +"""serve/constrain.py - constrained decoding for the JSON response formats: a token mask per step, from llguidance.
 +
 +The engine (strata --serve, `mask=1` on GEN, INFO token_mask=1, or token_mask=2 when it can mask a whole MTP
@@ -854,6 +1336,18 @@ index 000000000..66954c3ad
 +    finally:
 +        if done and not m.rollback(done):
 +            raise RuntimeError("llguidance rollback failed")
++    # The engine's parser (include/strata/core/token_mask.hpp) rejects a reply claiming rows above the build's
++    # kVerifyMaxT and ENDS THE REQUEST: generate.cpp logs "MKN rows above kVerifyMaxT; the request ends" and the
++    # server reports the structured output incomplete with finish_reason=length.  A prompt-lookup window runs up
++    # to kVerifyLongT (12 on a build whose windows hold 8 rows), past the 8-row cap the mask reply may claim
++    # (measured 2026-11-14 on the .216 ed7f0d1e build, kVerifyMaxT=8: a repetitive JSON answer filled such a
++    # window and every such PaFuM2 report request died, 125 aborts logged).  Every build holds at least 8 rows
++    # (auto = 8 on CUDA and on SYCL/Metal, 16 on HIP), so 8 is the reply cap the engine accepts everywhere; the
++    # engine shrinks its window to the reply's row count (generate.cpp: T = min(T_cand, rows)), so the reply
++    # below the sent drafts is safe.  (A later INFO line could advertise the build's cap so the server never
++    # shrinks a window it need not.)
++    if len(masks) > 8:
++        masks = masks[:8]
 +    return masks
 +
 +
@@ -1235,12 +1729,12 @@ index 000000000..66954c3ad
 +            yield token
 +            if token in self.vocab.eos:
 +                return
-diff --git a/serve/fake_mask_engine.py b/serve/fake_mask_engine.py
+diff --git a/terminal/serve/fake_mask_engine.py b/terminal/serve/fake_mask_engine.py
 new file mode 100644
-index 000000000..858eae7e2
+index 000000000..86d0efacf
 --- /dev/null
-+++ b/serve/fake_mask_engine.py
-@@ -0,0 +1,89 @@
++++ b/terminal/serve/fake_mask_engine.py
+@@ -0,0 +1,93 @@
 +"""serve/fake_mask_engine.py - a stand-in for `strata --serve` that speaks the token-mask protocol, for tests.
 +
 +    python serve/fake_mask_engine.py --serve [--no-mask] [--max-context N]
@@ -1253,9 +1747,13 @@ index 000000000..858eae7e2
 +it honours nothing more than one token per window.  --no-mask: an older engine (no token_mask=1 in INFO; mask=1 is
 +then an unknown key it skips).  Every MQ answer is appended to $FAKE_LOG when set.
 +"""
++import sys
++if sys.platform == "win32":
++    # Match the bundled entry points: avoid CPython's unsafe WMI helper in worker threads.
++    sys.modules["_wmi"] = None
++
 +import base64
 +import os
-+import sys
 +
 +IM_END, ENDOFTEXT = 257, 258
 +
@@ -1330,11 +1828,11 @@ index 000000000..858eae7e2
 +
 +if __name__ == "__main__":
 +    sys.exit(main())
-diff --git a/serve/responses.py b/serve/responses.py
-index d5ea4cd00..6b638b95b 100644
---- a/serve/responses.py
-+++ b/serve/responses.py
-@@ -32,6 +32,12 @@ from serve.frontend import Event, _late_system_to_user, _parts_of, effort_kwargs
+diff --git a/terminal/serve/responses.py b/terminal/serve/responses.py
+index e648d4104..4f0206763 100644
+--- a/terminal/serve/responses.py
++++ b/terminal/serve/responses.py
+@@ -36,6 +36,12 @@ from serve.frontend import Event, _late_system_to_user, _name_tool_results, _par
  ENCRYPTED_PREFIX = "strata.r1:"                   # our own reasoning replay strings; others' are ignored
  HOSTED_TOOLS = ("web_search", "web_search_preview", "file_search", "computer_use_preview", "computer_use",
                  "code_interpreter", "image_generation", "local_shell", "mcp", "tool_search")
@@ -1344,10 +1842,63 @@ index d5ea4cd00..6b638b95b 100644
 +# the request would fall to the bare-call branch).  An underscore key: never echoed in a response, and
 +# the engine's sampling merge ignores it the way it ignores the constraint's own key.
 +CUSTOM_CALLS_KEY = "_strata_custom_calls"
+ CLIENT_TOOL_SEARCH = "tool_search"                # the template name of a client-side tool_search (it has none)
+ CALL_ITEMS = ("function_call", "custom_tool_call", "tool_search_call")
+ 
+@@ -353,7 +359,7 @@ def _order_tool_results(messages):
+             c.pop("_call_id", None)
  
  
- class ResponsesError(ValueError):
-@@ -234,8 +240,13 @@ def _order_tool_results(messages):
+-def _declare(tool, param, tools, names, namespace=None, ns_description=""):
++def _declare(tool, param, tools, names, namespace=None, ns_description="", entries=None):
+     """One function, custom or client-side tool_search tool -> its template declaration in `tools` and its template
+     name in `names` ({template name: (namespace, name, kind)})."""
+     kind = tool.get("type")
+@@ -370,13 +376,19 @@ def _declare(tool, param, tools, names, namespace=None, ns_description=""):
+         fmt = tool.get("format") or {}
+         if isinstance(fmt, dict) and fmt.get("type") == "grammar" and fmt.get("definition"):
+             description += f"\n\nThe input must follow this {fmt.get('syntax', '')} grammar:\n{fmt['definition']}"
++            # T2c (spec item 2): the same definition also binds the call body - the entry goes to the
++            # request's custom_calls list (the names this server cannot parse are dropped later by
++            # grammar()'s _NAME_SAFE filter; the prefix-pair exclusion lives there too).  A definition
++            # that is not a string stays the prompt directive only.
++            if entries is not None and isinstance(fmt["definition"], str):
++                entries.append({"name": flat, "definition": fmt["definition"]})
+         params = {"type": "object", "properties": {"input": {"type": "string", "description": "the raw input"}},
+                   "required": ["input"]}
+     tools.append({"name": flat, "description": description, "parameters": params})
+     names[flat] = (namespace, name, kind)
+ 
+ 
+-def _declare_tools(given, prefix, tools, names, skipped, ns_descriptions=None):
++def _declare_tools(given, prefix, tools, names, skipped, ns_descriptions=None, entries=None):
+     """A `tools` array (the request's, or what a tool search found) -> declarations; hosted tools go to `skipped`.
+     A namespace's description starts each of its tools' descriptions, unless `ns_descriptions` collects it
+     ({namespace: description}) to be said once."""
+@@ -386,7 +398,7 @@ def _declare_tools(given, prefix, tools, names, skipped, ns_descriptions=None):
+             raise ResponsesError("expected a tool object", param)
+         kind = tool.get("type")
+         if kind in ("function", "custom"):
+-            _declare(tool, param, tools, names)
++            _declare(tool, param, tools, names, entries=entries)
+         elif kind == "namespace":
+             ns_description = tool.get("description") or ""
+             if ns_descriptions is not None:
+@@ -397,11 +409,11 @@ def _declare_tools(given, prefix, tools, names, skipped, ns_descriptions=None):
+                 if not isinstance(member, dict) or member.get("type", "function") not in ("function", "custom"):
+                     raise ResponsesError("a namespace holds function tools", f"{param}.tools[{j}]")
+                 _declare({"type": "function", **member}, f"{param}.tools[{j}]", tools, names, tool.get("name"),
+-                         ns_description)
++                         ns_description, entries=entries)
+         elif kind == "tool_search" and tool.get("execution") == "client":
+             # #1917: the client runs this search itself, so the model gets an ordinary function to call; one is enough
+             if CLIENT_TOOL_SEARCH not in names:
+-                _declare(tool, param, tools, names)
++                _declare(tool, param, tools, names, entries=entries)
+         elif kind in HOSTED_TOOLS or isinstance(kind, str):
+             skipped.append(kind)                     # the model cannot run OpenAI's hosted tools: left out
+         else:
+@@ -409,8 +421,13 @@ def _declare_tools(given, prefix, tools, names, skipped, ns_descriptions=None):
  
  
  def request_tools(req: dict):
@@ -1362,37 +1913,23 @@ index d5ea4cd00..6b638b95b 100644
      given = req.get("tools") or []
      if not isinstance(given, list):
          raise ResponsesError("tools must be an array", "tools")
-@@ -260,7 +271,14 @@ def request_tools(req: dict):
-         else:                                        # custom: free-form text, maybe in a grammar the model reads
-             fmt = tool.get("format") or {}
-             if isinstance(fmt, dict) and fmt.get("type") == "grammar" and fmt.get("definition"):
--                description += f"\n\nThe input must follow this {fmt.get('syntax', '')} grammar:\n{fmt['definition']}"
-+                definition = fmt["definition"]
-+                description += f"\n\nThe input must follow this {fmt.get('syntax', '')} grammar:\n{definition}"
-+                # T2c (spec item 2): the same definition also binds the call body - the entry goes to the
-+                # request's custom_calls list (the names this server cannot parse are dropped later by
-+                # grammar()'s _NAME_SAFE filter; the prefix-pair exclusion lives there too).  A definition
-+                # that is not a string stays the prompt directive only.
-+                if isinstance(definition, str):
-+                    entries.append({"name": flat, "definition": definition})
-             params = {"type": "object", "properties": {"input": {"type": "string", "description": "the raw input"}},
-                       "required": ["input"]}
-         tools.append({"name": flat, "description": description, "parameters": params})
-@@ -283,6 +301,9 @@ def request_tools(req: dict):
-             skipped.append(kind)                     # the model cannot run OpenAI's hosted tools: left out
-         else:
-             raise ResponsesError("a tool needs a type", param + ".type")
+@@ -419,7 +436,10 @@ def request_tools(req: dict):
+     extra = [t for item in (req.get("input") if isinstance(req.get("input"), list) else [])
+              if isinstance(item, dict) and item.get("type") == "additional_tools" and isinstance(item.get("tools"), list)
+              for t in item["tools"]]
+-    _declare_tools(list(given) + extra, "tools", tools, names, skipped)
++    _declare_tools(list(given) + extra, "tools", tools, names, skipped, entries=entries)
 +    if entries:                                      # T2c: the grammar entries ride on the request itself
 +        req[CUSTOM_CALLS_KEY] = entries              # (the same dict the route passes as the sampling dict);
 +        # no custom grammar: no key at all - the request shape stays exactly as it was
      choice = req.get("tool_choice")
      if choice == "none":
          return None, names, skipped
-diff --git a/serve/server.py b/serve/server.py
-index 826a2d227..f5e169cac 100644
---- a/serve/server.py
-+++ b/serve/server.py
-@@ -87,6 +87,7 @@ from serve import launch_identity  # noqa: E402
+diff --git a/terminal/serve/server.py b/terminal/serve/server.py
+index cb4a70f4b..7a0c83f81 100644
+--- a/terminal/serve/server.py
++++ b/terminal/serve/server.py
+@@ -356,6 +356,7 @@ from serve import launch_identity  # noqa: E402
  from serve import logit_bias as bias_api  # noqa: E402
  from serve import lifeline  # noqa: E402
  from serve.structured import StructuredOutputError, prepare_format, validated_json, extract_json  # noqa: E402
@@ -1400,7 +1937,7 @@ index 826a2d227..f5e169cac 100644
  from serve import responses as responses_api  # noqa: E402
  from serve.responses import ResponsesError, error_body as responses_error_body  # noqa: E402
  from serve import images as images_api  # noqa: E402
-@@ -421,12 +422,17 @@ class MockEngine:
+@@ -533,12 +534,17 @@ class MockEngine:
      def generate(self, ids, max_new, sampling, cancel, embeddings=None):
          self.last_prompt = list(ids)
          self.last_embeddings = embeddings
@@ -1418,7 +1955,7 @@ index 826a2d227..f5e169cac 100644
          for t in self.script[:max_new]:
              if cancel.is_set():
                  return
-@@ -1569,6 +1575,22 @@ class StrataEngine:
+@@ -1411,6 +1417,22 @@ class StrataEngine:
              if time.time() > deadline:
                  raise EngineDied("the engine did not answer the VRAM command")
  
@@ -1440,25 +1977,25 @@ index 826a2d227..f5e169cac 100644
 +            raise EngineDied(f"the engine stopped unexpectedly (exit code {self.exit_code()})") from None
      def pen_from_key(self, orig_len: int, prompt_len: int) -> str:
          """` pen_from=N` for a leg that continues a request (prompt + what it generated): where the reply began, Strata's penalty window start. The all-cards split engine
-         (sFNX) counts its penalty window over the last penalty_last_n tokens of the whole context, so the continued prompt gives it the same window and the engine refuses the
-@@ -2690,6 +2712,9 @@ class StrataEngine:
+         (sFNX) and Hy4-Flash (`strata-hy4`) refuse the key (GEN: unknown/unsupported key pen_from): it is not sent."""
+@@ -2760,6 +2782,9 @@ class StrataEngine:
          # an image request takes the same sampling keys as text (#75: it used to decode greedily whatever was asked)
-         head = f"GENI {int(max_new)}{self.sampling_keys(sampling or {})} {embeddings}" if embeddings else \
-             f"GEN {int(max_new)}{self.sampling_keys(sampling or {})}"
+         head = f"GENI {int(max_new)}{self.sampling_keys(sampling or {}, hy4=getattr(self, 'hy4_engine', False), inkling=getattr(self, 'inkling_engine', False))} {embeddings}" if embeddings else \
+             f"GEN {int(max_new)}{self.sampling_keys(sampling or {}, hy4=getattr(self, 'hy4_engine', False), inkling=getattr(self, 'inkling_engine', False))}"
 +        c = (sampling or {}).get(constrain.KEY) if self.supports_mask and not embeddings else None
 +        if c is not None:
 +            head += " mask=1"                               # the engine asks MQ before every window
          if prefill_only:                                 # split serving (serve/split.py): read the prompt, make no token
              if embeddings or int(max_new) != 0:
                  raise ValueError("prefill_only is a text prompt and max_new 0")
-@@ -2742,13 +2767,21 @@ class StrataEngine:
-                     raise EngineDied(f"the engine stopped unexpectedly (exit code {self.exit_code()})")
+@@ -2818,13 +2843,21 @@ class StrataEngine:
+                     raise self._engine_died(proc0)
                  heard = time.monotonic()                  # any line is output: T, PP, RESUME, INFO ...
                  beat = heard
-+                
++
                  if stall_state:
                      stall_state.clear()
-+                    
++
 +                if line.startswith("MQ"):                           # serve/constrain.py: the mask for the next window
 +                    self._mask_reply(c, line)
 +                    continue
@@ -1473,7 +2010,7 @@ index 826a2d227..f5e169cac 100644
                      if want_lp:
                          # the engine writes the token and its `LP` line in one flush, so the line is
                          # here now; an engine without logprobs leaves the next line a normal one
-@@ -2817,6 +2850,9 @@ class StrataEngine:
+@@ -2896,6 +2929,9 @@ class StrataEngine:
                      except queue.Empty:
                          raise self._silent("the engine did not finish the request after it was stopped (STOP) "
                                             f"within {allow:.0f} s") from None
@@ -1483,7 +2020,7 @@ index 826a2d227..f5e169cac 100644
                      if line is None or line.startswith("ERR"):
                          break
                      if line.startswith("DONE"):
-@@ -4980,6 +5016,60 @@ class Service:
+@@ -4482,6 +4518,60 @@ class Service:
              self.prompts = PromptEncoder(tokenizer, keep=slots) if slots is not None and slots > 0 \
                  else PromptEncoder(tokenizer)
  
@@ -1544,7 +2081,7 @@ index 826a2d227..f5e169cac 100644
      def set_family(self, family: str | None) -> None:
          """The model family (None: the Qwen form this server was written for)."""
          self.family = family
-@@ -5849,7 +5939,9 @@ class Service:
+@@ -5580,7 +5670,9 @@ class Service:
              "service": "strata", "model": self.model,
              "loaded": self.loaded(), "auto_load": hasattr(self.engine, "restart"),
              "structured_output": {"formats": ["json_object", "json_schema"], "method": "prompt_and_validate",
@@ -1555,9 +2092,9 @@ index 826a2d227..f5e169cac 100644
              "engine": (getattr(self.engine, "info", {}) or {}).get("version"),
              "started": int(self.started_at), "uptime_s": int(time.time() - self.started_at),
              "cache_max_tokens": ctx,
-@@ -6277,7 +6369,8 @@ class Service:
-                 out.append(ev)
+@@ -6184,7 +6276,8 @@ class Service:
              return out
+         forced_text = force                             # (a): the retry opens a forced call again (tool_choice)
          opening = []                                    # without thinking the prompt ends with the forced opening:
 -        if force and not thinking:                      # the parser reads it as if the model had written it
 +        forced = force                                  # a forced call keeps the mask unarmed even once the
@@ -1565,15 +2102,15 @@ index 826a2d227..f5e169cac 100644
              opening, force = parser.feed(force), None
          tail = ""                                       # the last characters written (the newlines before a call)
          answered, close_retried = False, False          # #1053: content or a call came out; the thinking was closed
-@@ -6403,6 +6496,7 @@ class Service:
+@@ -6318,6 +6411,7 @@ class Service:
                          hold_end = te[0] if len(te) == 1 else None
                      for ev in opening:
                          yield "event", ev
 +                    sampling = self._with_constraint(sampling, tools, thinking, force=forced)   # serve/constrain.py (or unchanged)
+                     pass_n = 0      # (the passes of this request sent so far)
                      while True:
                          segment_before = getattr(self.engine, "last", None)
-                         segments_before = len(segments)     # (#879: a pass sent again leaves no segment)
-@@ -6594,6 +6688,8 @@ class Service:
+@@ -6544,6 +6638,8 @@ class Service:
                                      for ev in evs:
                                          yield "event", ev
                                  prompt = prompt + seg + extra
@@ -1582,7 +2119,7 @@ index 826a2d227..f5e169cac 100644
                                  finish = "length"
                                  continue
                          if (held and not (wrap or opens) and not cancel.is_set() and finish != "stop" and not repeated
-@@ -6634,6 +6730,8 @@ class Service:
+@@ -6643,6 +6739,8 @@ class Service:
                              finish = "stop"
                              break
                          prompt = prompt + seg + extra
@@ -1591,8 +2128,8 @@ index 826a2d227..f5e169cac 100644
                      if cancel.is_set():
                          finish = "cancel"
                      elif looped:
-@@ -7400,6 +7498,12 @@ def structured_chunks(chunks, validator):
-                 yield chunk if progress else None
+@@ -7139,6 +7237,12 @@ def structured_chunks(chunks, validator):
+             return
          result = openai_collect(buffered)
          choice = result["choices"][0]
 +        if choice.get("finish_reason") == "tool_calls" or choice["message"].get("tool_calls"):
@@ -1604,25 +2141,26 @@ index 826a2d227..f5e169cac 100644
          content = validated_json(choice["message"]["content"], validator, choice["finish_reason"])
          # logprobs: the entries spell what the model wrote, which this function replaces with the
          # canonical JSON.  `_structured_logprobs` gives back the form the tokens spell, or None.
-@@ -8647,8 +8751,12 @@ def make_handler(svc: Service):
+@@ -8430,8 +8534,13 @@ def make_handler(svc: Service):
              if tool_choice_of(req.get("tool_choice"))[0] == "none":   # as the Responses route: no tools are offered
                  tools = None
              force = svc.force_text(forced_call(req.get("tool_choice"), tools))      # a bad value is a 400 before anything is sent
--            messages, validator = prepare_format(req.get("response_format"), messages)
--            if validator is not None and (tools or req.get("strata_mcp")):
+-            messages, validator = prepare_format(req.get("response_format"), messages, with_tools=bool(tools))
+-            if validator is not None and req.get("strata_mcp"):
 +            wants_tools = bool(tools) or req.get("strata_mcp") is True
-+            # a JSON format with tools: on an engine that takes token masks the answer|calls grammar masks
++            # a JSON format with strata_mcp: on an engine that takes token masks the answer|calls grammar masks
 +            # the turn (the call goes through, the schema binds the final answer, as on /v1/responses #782);
-+            # anywhere else the prompt directive cannot tell a call turn from an answer, so the old 400 stays
++            # without the masks the old 400 stays. Plain tools answer either way (#782): the call passes through
++            # and the schema binds the final answer, masked or not
 +            messages, validator = prepare_format(req.get("response_format"), messages, with_tools=wants_tools)
-+            if validator is not None and wants_tools and not svc.mask_available():
-                 raise ValueError("structured response_format with tools/MCP is not supported")
++            if validator is not None and req.get("strata_mcp") is True and not svc.mask_available():
+                 raise ValueError("structured response_format with MCP is not supported")
              svc.load()
-             max_req = max_new = int(req.get("max_completion_tokens") or req.get("max_tokens") or 0)   # 0/-1: the rest
-diff --git a/serve/structured.py b/serve/structured.py
-index 1809a0c35..02fbe86dc 100644
---- a/serve/structured.py
-+++ b/serve/structured.py
+             limit_new = token_limit(req.get("max_completion_tokens"), "max_completion_tokens")
+diff --git a/terminal/serve/structured.py b/terminal/serve/structured.py
+index 2ce31e467..98c1fdbfd 100644
+--- a/terminal/serve/structured.py
++++ b/terminal/serve/structured.py
 @@ -128,6 +128,14 @@ def prepare_format(response_format, messages, with_tools=False):
      kind = response_format.get("type")
      if kind == "text":
@@ -1638,12 +2176,12 @@ index 1809a0c35..02fbe86dc 100644
      if kind == "json_object":
          schema = {"type": "object"}
          modules = None                 # the standard library is enough for "one JSON object"
-diff --git a/serve/test_constrain.py b/serve/test_constrain.py
+diff --git a/terminal/serve/test_constrain.py b/terminal/serve/test_constrain.py
 new file mode 100644
-index 000000000..d91b9ef3a
+index 000000000..844e8a31d
 --- /dev/null
-+++ b/serve/test_constrain.py
-@@ -0,0 +1,971 @@
++++ b/terminal/serve/test_constrain.py
+@@ -0,0 +1,986 @@
 +"""serve/test_constrain.py - constrained decoding (serve/constrain.py) without a GPU:
 +  * the grammar and the masks themselves (llguidance over the byte tokenizer),
 +  * MockEngine under a mask over HTTP (chat and Responses, with tools, with thinking),
@@ -2208,7 +2746,8 @@ index 000000000..d91b9ef3a
 +@need
 +class ChatToolsWithJsonSchema(Http):
 +    """T5 (plan §2 論点6): the chat route takes tools and a JSON format together while the masks are live;
-+    the old 400 stays where they are not; a tool-call turn passes the validator untouched."""
++    plain tools answer without a mask only with the fork's name guard disabled; MCP
++    keeps its 400 where the masks are not; a tool-call turn passes the validator untouched."""
 +
 +    def setUp(self):
 +        engine = MockEngine(self.tok, 'Sure: {"n": 7}', max_context=16384)
@@ -2231,11 +2770,25 @@ index 000000000..d91b9ef3a
 +        with urllib.request.urlopen(self.base + "/v1/status", timeout=10) as s:
 +            self.assertTrue(json.loads(s.read())["structured_output"]["tools_with_json"])
 +
-+    def test_an_engine_without_the_mask_still_returns_400(self):
++    @patch.dict(os.environ, {"STRATA_TOOL_MASK_STRICT": "0"})
++    def test_an_engine_without_the_mask_answers_plain_tools_when_guard_disabled(self):
++        self.engine.supports_mask = False
++        code, r = self.chat_tools()
++        self.assertEqual(code, 200, r)                          # plain tools pass; the schema validates the answer
++        self.assertEqual(json.loads(r["choices"][0]["message"]["content"]), {"n": 7})
++
++    @patch.dict(os.environ, {"STRATA_TOOL_MASK_STRICT": "1"})
++    def test_an_engine_without_the_mask_rejects_plain_tools_when_guard_enabled(self):
 +        self.engine.supports_mask = False
 +        code, r = self.chat_tools()
 +        self.assertEqual(code, 400, r)
-+        self.assertIn("not supported", r["error"]["message"])
++        self.assertIn("strict tool-name masking", r["error"]["message"])
++
++    def test_an_engine_without_the_mask_still_rejects_mcp_with_json(self):
++        self.engine.supports_mask = False
++        code, r = self.chat(tools=None, strata_mcp=True)
++        self.assertEqual(code, 400, r)
++        self.assertIn("MCP", r["error"]["message"])
 +
 +    def test_a_tool_call_turn_passes_the_validator_untouched(self):
 +        self.engine.scripts = [self.tok.encode(CALL, parse_special=True) + self.tok.encode(IM_END, parse_special=True),
@@ -2615,11 +3168,11 @@ index 000000000..d91b9ef3a
 +
 +if __name__ == "__main__":
 +    unittest.main()
-diff --git a/serve/test_server.py b/serve/test_server.py
-index 1fe7879da..f70f000d3 100644
---- a/serve/test_server.py
-+++ b/serve/test_server.py
-@@ -1994,8 +1994,8 @@ class GpuChoice(unittest.TestCase):
+diff --git a/terminal/serve/test_server.py b/terminal/serve/test_server.py
+index 22e008914..c97119477 100644
+--- a/terminal/serve/test_server.py
++++ b/terminal/serve/test_server.py
+@@ -2163,8 +2163,8 @@ class GpuChoice(unittest.TestCase):
              self.assertEqual(child_env({"backend": "hip", "gpu": 1})["HIP_VISIBLE_DEVICES"], "1")       # Linux: KFD order
              self.assertEqual(child_env({"backend": "hip", "hip_ordinal": 1})["HIP_VISIBLE_DEVICES"], "1")
              self.assertEqual(child_env({"backend": "hip", "gpu": 0, "hip_ordinal": 1})["HIP_VISIBLE_DEVICES"], "1")
@@ -2630,11 +3183,11 @@ index 1fe7879da..f70f000d3 100644
              self.assertEqual(child_env({"backend": "hip", "gpu": 0, "hip_ordinal": "x"})["HIP_VISIBLE_DEVICES"], "0")
              plain = child_env({"backend": "hip"})
          self.assertEqual(plain.get("HIP_VISIBLE_DEVICES"), os.environ.get("HIP_VISIBLE_DEVICES"))
-diff --git a/serve/test_structured.py b/serve/test_structured.py
-index f0e2c74ae..187140648 100644
---- a/serve/test_structured.py
-+++ b/serve/test_structured.py
-@@ -244,6 +244,50 @@ class Structured(unittest.TestCase):
+diff --git a/terminal/serve/test_structured.py b/terminal/serve/test_structured.py
+index 40f941f87..da947ac74 100644
+--- a/terminal/serve/test_structured.py
++++ b/terminal/serve/test_structured.py
+@@ -338,6 +338,50 @@ class Structured(unittest.TestCase):
          r = subprocess.run([sys.executable, "-c", code], cwd=str(Path(__file__).resolve().parents[1]))
          self.assertEqual(r.returncode, 0)
  
@@ -2685,11 +3238,11 @@ index f0e2c74ae..187140648 100644
  
  if __name__ == "__main__":
      unittest.main()
-diff --git a/serve/test_tool_name_constraint.py b/serve/test_tool_name_constraint.py
+diff --git a/terminal/serve/test_tool_name_constraint.py b/terminal/serve/test_tool_name_constraint.py
 new file mode 100644
 index 000000000..883d28266
 --- /dev/null
-+++ b/serve/test_tool_name_constraint.py
++++ b/terminal/serve/test_tool_name_constraint.py
 @@ -0,0 +1,349 @@
 +"""Names must stay constrained across prose, thinking, multiple calls and MTP windows."""
 +import base64
@@ -3040,11 +3593,11 @@ index 000000000..883d28266
 +
 +if __name__ == '__main__':
 +    unittest.main()
-diff --git a/setup.py b/setup.py
-index 1dec84fe7..b88b6b89e 100644
---- a/setup.py
-+++ b/setup.py
-@@ -266,7 +266,8 @@ ENGINE12_DIR = "engine-cuda12"
+diff --git a/terminal/setup.py b/terminal/setup.py
+index 4dfd977b2..0587e7007 100644
+--- a/terminal/setup.py
++++ b/terminal/setup.py
+@@ -302,7 +302,8 @@ ENGINE12_DIR = "engine-cuda12"
  MIN_ENGINE = (0, 1, 46)                # versions compare all numbers; v0.1.60: engine changes since v0.2.13.1 (git log 628f74955..HEAD); v0.1.59: engine changes since v0.2.12 (git log 146df3c46..HEAD); v0.1.58: engine rounds 0215-0217 (tuned drafters, the file-tier re-check, prefill and Q5_0 fixes; git log c3b3f5035..HEAD); v0.1.46: the 0.2 release engine (UPDATE.bat and setup fetch it from the signed feed, #3469 #3437); v0.1.45: Qwen3.6 parallel requests and pictures, fixes #2346 #2372 #2396; v0.1.44.1: CPUs without AVX2 start again (#2324: an illegal instruction before main in the NVFP4 CPU rows), the CUDA 12.0/12.1 toolkits build (#2322), a crashed engine start is named instead of retried as a GPU runtime start, Mac M2 (#2323); v0.1.44: UD-Q4/Q5/Q6_K_XL and Q8_0 Unsloth files in setup (K-quant experts, MMQ prompt library strata_kq), NVFP4 packs, Qwen3.6-35B-A3B, Intel Arc A-series kernels, the pipelined-decode and latency work; v0.1.43.1: the adaptive overlap no longer collapses decode on pinned-host desktops (#1964 #1975), Windows PLE mmap stall (#1984), pinned prompt uploads (#1996), the I/O watchdog allowance; v0.1.43: adaptive-tier copies overlap on CUDA, P100 (sm_60) kernel tables, RDNA4 (gfx1200/gfx1201) defaults (route tail skip, measured PCIe share, 16K prompt chunks, fused IQ3 prompt experts); v0.1.42.1: the GGUF-in-place file tier on Windows unmaps every shard, dual-socket starts judge each NUMA node and STRATA_DROP_CACHE_ON_EXIT, tools/strata_bench.py; v0.1.42: STRATA_ROUTE_TAIL_SKIP=7 default on CUDA (+13-16% decode), the AMD 2-GPU checkpoint fix (H13), Phase 2 fixes and opt-ins; v0.1.41.1 (folded into 0.1.42): the #1576 card order, #1616 stage size, #1595 CPU share, #1630/#1607 Windows HIP chunk cap and commit-limit warning, #1603 parallel-request bookkeeping; v0.1.41: CPU prefill share on by default (NVIDIA, chunks < 1024), --batch-groups auto, the file tier read in batches on Windows, Pascal decode fix, per-arch tables; v0.1.40.3: the #1357 MTP router guard, the #1376 Windows HIP cache floor, #461 runtime DLLs, Intel A750 first-request fix; v0.1.40.2: F4 verify windows, the Linux file tier (#1194), the stager wait (#1057), #1264/#1201/#1139 fixes, opt-in CPU share (#1282), Intel Arc; v0.1.40: --resident-experts on a layer split with the split+resident variant (#848), --kv k8v4 with KV streaming (#711); v0.1.39: the #577 file-tier regression fixed, the OpenAI Responses API (#451, Codex), a reply stuck on one token ended (#606), the head before the arena (#620), effort_position (#458), --vram-reserve hot resize opt-in (#533), PR batch; v0.1.38: prompts faster (one gather per expert group #372, the first chunk's PLE rows beside layer 0 #374, DeltaNet three heads per thread #413), --kv q4_0 prompts on tensor cores (#452), Q5_0 experts on the GPU (#473), IQ4_XS on AVX-2 (#415), unbuffered expert loading on Windows (#357 #362), --peer-device (#531), a 6 GB card starts (#496), PR batch; v0.1.37: a silent engine is restarted (#481), Windows AMD counts the desktop's VRAM (#380 #377 #497), a steadier PCIe probe (#485), fixes #496 #495 #498 #505 #493; v0.1.36: a cancelled prompt logged as read so far (#471), the draft-head hint (#474), UPDATE.bat (#475), --expert-profile-save (#477); v0.1.35: Windows AMD uses its bundled HIP runtime (#468 #461), the low-RAM resident mode on Windows 32 GB (#467), fixes #460 #459 #446 #447 #457 #448 #444; v0.1.34: AMD on Windows (a ready-made HIP engine), an MCP server for AI assistants (tools/strata_mcp.py), a shorter README; v0.1.33: a portable image encoder again (#411 #412), setup recommends instead of forcing (#406 #403 #364 #384), fixes #352 #365 #369 #371 #375 #393 #408 #414; v0.1.32: split prompts faster (#340), AMD router +12%, Unsloth Q4 in setup, faster Q4 prompts, #326/#327/#342/#344 fixes, PR batch; v0.1.31: Unsloth UD-Q4_K_XL (experimental), GGUF-in-place low-RAM mode, Windows GGUF load 2x, server race + tokenizer fixes, AMD intrinsics; v0.1.30: short prompts faster (streaming from 1024 tokens), resident low-RAM variant, multi-GPU session carve, RDNA4; v0.1.29: sampled answers faster (split top-k), #154 correctness fixes; v0.1.28: the expert cache reserves the draft head, a cancelled request no longer fails the next; v0.1.27: RTX 20 (sm_75) in the ready-made engine, the HIP build without CUDA headers; v0.1.26: the draft layer's prompt pass in batches; v0.1.25: faster prompts (grouping off the copy engine, fused hyper-connection kernels), AMD HIP backend, --kv k8v4; v0.1.24: long prompts faster (QSA select on tensor cores); v0.1.23: image requests honor sampling, 8 GB cards start, batched verify window; v0.1.22: faster prompts (tensor-core attention), multi-GPU across images/steering/KV streaming; v0.1.21: multi-GPU layer split (--gpus); v0.1.20: system-prompt checkpoint, PCIe probe, hit rate; v0.1.19: penalties
  # KV bytes per context token and attention layer: 8-bit 1056, rotated 4-bit 576, hybrid K8V4 (8-bit K, 4-bit V) 816
  KV_CELL_BYTES = {"q4_0": 576, "k8v4": 816}
@@ -3054,538 +3607,10 @@ index 1dec84fe7..b88b6b89e 100644
  REQUIREMENTS = ROOT / "requirements.txt"   # the same packages and their dependencies, pinned (#214)
  BUILD_PACKAGES = ["cmake", "ninja"]
  BUILD_REQUIREMENTS = ROOT / "requirements-build.txt"
-diff --git a/src/core/verify.cpp b/src/core/verify.cpp
-index 3f1bacd7b..02f9d1667 100644
---- a/src/core/verify.cpp
-+++ b/src/core/verify.cpp
-@@ -13,6 +13,7 @@
- #include "strata/core/window_evict.hpp"
- #include "strata/core/expert_nibble.hpp"
- #include "strata/core/pin_budget.hpp"
-+#include "strata/core/token_mask.hpp"
- #if defined(STRATA_VERIFY_HGL)
- #include "strata/core/host_graph_launch.hpp"
- #endif
-@@ -98,6 +99,7 @@ bool window_run(void* w, int T, const int32_t* tokens, int64_t pos0, bool head,
- bool window_commit(void* w, int n_keep, std::string& err);
- bool window_copy_logits(void* w, int t, float* host);
- void window_set_sampling(void* w, const strata::kernels::SamplerParams* sp, const int32_t* hist, int hist_len);
-+void window_set_token_mask(void* w, const uint32_t* words, int64_t n_words, int rows);
- bool window_sample_slot_row(void* w, int row, const strata::kernels::SamplerParams& sp, const int32_t* hist, int hist_len, int32_t* tok, std::string& err);
- bool window_init_slots(void* w, const std::vector<strata::core::SessionState*>& slots, std::string& err);
- bool window_run_slots(void* w, const int* rows, int S, const int32_t* tokens, const int64_t* pos, int32_t* out, std::string& err);
-@@ -3268,6 +3270,11 @@ bool Verifier::run(int T, const int32_t* tokens, int64_t pos0, PoolMultiFn pool,
-             strata::metal_engine::window_set_sampling(metal_, nullptr, nullptr, 0);
-         }
-     }
-+    strata::metal_engine::window_set_token_mask(metal_, tmask_, tmask_words_, tmask_rows_);
-+    struct MetalMaskBorrow {
-+        void* window;
-+        ~MetalMaskBorrow() { strata::metal_engine::window_set_token_mask(window, nullptr, 0, 0); }
-+    } mask_borrow{metal_};
-     return strata::metal_engine::window_run(metal_, T, tokens, pos0, head_sampling_, out, err);
- #endif
-     using namespace strata::kernels;
-@@ -3611,6 +3618,36 @@ bool Verifier::run(int T, const int32_t* tokens, int64_t pos0, PoolMultiFn pool,
-         ++windows;
-         return next_ == nullptr || next_->run(T, tokens, pos0, pool, next_user_, out, err);
-     }
-+    // ---- 4-1/4-2: serve's token mask (token_mask.hpp), all of the window's mask rows.  The mask is applied to
-+    // the head logits BEFORE the request's sampler runs, so every pick reads the masked distribution: plain
-+    // sampling and the greedy argmax directly, and the STRATA_SPEC_PROB path through sample_tokens_spec - that
-+    // path judges the drafts by rejection sampling against THESE logits, so the same accept rule the free MTP
-+    // path uses applies to the masked target automatically (a draft the mask forbids has masked probability 0
-+    // and is always rejected; the residual is drawn from the masked distribution).  Host-side for now: D2H the
-+    // mask's rows, set the outside tokens to kMaskedLogit, H2D them back - the row-0 dance of mask=1 widened.
-+    // tmask_ holds tmask_rows_ rows of tmask_words_ words (the MKN layout); row t is words + t * n_words.
-+    const bool tmask_on = tmask_ != nullptr && head_logits_ != nullptr && n_vocab_ > 0;
-+    const int tmask_rows = tmask_on ? std::min(tmask_rows_ > 0 ? tmask_rows_ : 1, T) : 0;   // 2-arg call: 1 row
-+    if (tmask_on) {
-+        const size_t row_bytes = (size_t) n_vocab_ * sizeof(float);
-+        const size_t bytes = (size_t) tmask_rows * row_bytes;
-+        tmask_row_.resize((size_t) tmask_rows * n_vocab_);
-+        if (cudaMemcpyAsync(tmask_row_.data(), head_logits_, bytes, cudaMemcpyDeviceToHost, cs_) != cudaSuccess ||
-+            cudaStreamSynchronize(cs_) != cudaSuccess) {
-+            err = "verify: reading the head logits for the token mask failed";
-+            return false;
-+        }
-+        for (int t = 0; t < tmask_rows; ++t)
-+            if (mask_apply_row(tmask_row_.data() + (size_t) t * n_vocab_, n_vocab_,
-+                               tmask_ + (int64_t) t * tmask_words_, tmask_words_) == 0) {
-+                err = "verify: the token mask allows no token (row " + std::to_string(t) + ")";
-+                return false;
-+            }
-+        if (cudaMemcpyAsync(head_logits_, tmask_row_.data(), bytes, cudaMemcpyHostToDevice, cs_) != cudaSuccess) {
-+            err = "verify: writing the masked head logits failed";
-+            return false;
-+        }
-+    }
-     const bool sampled = !sampling_.greedy && sampling_.temperature > 0.0f;
-     if (head_sampling_ && (sampled || hist_d_ != nullptr || sampling_.logit_bias != nullptr)) {
-         SamplerParams sp = sampling_;
-@@ -3651,6 +3688,39 @@ bool Verifier::run(int T, const int32_t* tokens, int64_t pos0, PoolMultiFn pool,
-             err = "verify: the head sampling failed";
-             return false;
-         }
-+    } // <- head sampling ends here
-+    if (tmask_on) {   // 4-2: the mask's rows read the masked logits above.  A sampled/penalized request was
-+                      // already picked there; a greedy one (or a window whose head sampling is off) picks here,
-+                      // with the request's own sampler - the masked argmax for greedy, exact per row.
-+        if (!(head_sampling_ && (sampled || hist_d_ != nullptr))) {
-+            SamplerParams msp = sampling_;
-+            msp.counter = (uint64_t) pos0;
-+            sample_tokens(head_logits_, tmask_rows, (int) n_vocab_, hist_d_, hist_len_, msp, m_out_, cs_);
-+            if (cudaStreamSynchronize(cs_) != cudaSuccess) {
-+                err = "verify: the masked head sampling failed";
-+                return false;
-+            }
-+        }
-+        {   // the sampler's inverse-CDF can fall past the allowed tokens on rounding: never emit a masked one
-+            volatile int32_t* o = (volatile int32_t*) h_out_;
-+            for (int t = 0; t < tmask_rows; ++t) {
-+                if (mask_allows(tmask_ + (int64_t) t * tmask_words_, tmask_words_, o[t])) continue;
-+                const int32_t best = mask_argmax(tmask_row_.data() + (size_t) t * n_vocab_, n_vocab_,
-+                                                 tmask_ + (int64_t) t * tmask_words_, tmask_words_);
-+                static bool said = false;
-+                if (!said) { said = true; std::fprintf(stderr, "strata serve: token mask: row %d: the sampler picked %d outside the mask; took %d (the best allowed)\n", t, (int) o[t], (int) best); }
-+                o[t] = best;
-+            }
-+        }
-+        // 4-3 (the part Phase 4 may only point at): the host rewrites above land in the MAPPED h_out_ before
-+        // run()'s `out[t] = h_out_[t]` copy a few lines below, so the caller - generate.cpp's adoption loop, the
-+        // emitted text and the next window's mtp.draft()/chain_launch input, all read after run() returns -
-+        // sees the post-mask picks.  The sites that read h_out_/m_out_ WITHOUT this block are pl_finish() (the
-+        // pipelined window: no mask block at all - safe today only because generate.cpp forces a masked
-+        // request serial, pl_serial(req_mask)) and run_slots/run_slot_rows (the batch path, which never takes
-+        // the mask).  If a later change pipelines or batches a masked window, the next window's MTP draft
-+        // computation must not read m_out_/head_logits_ before these host writes are ordered - that ordering
-+        // guarantee is Phase 5's (t_272c470b), not to be fixed here.
-     }
-     if (measure) {
-         for (int t = 0; t < T; ++t)
-diff --git a/src/program/generate.cpp b/src/program/generate.cpp
-index 76ea52373..869732d74 100644
---- a/src/program/generate.cpp
-+++ b/src/program/generate.cpp
-@@ -209,6 +209,7 @@ bool draft_vocab_whole_head();       // STRATA_METAL_DRAFT_VOCAB=full
- #include <cstdlib>
- #include <cstring>
- #include <filesystem>
-+#include "strata/core/token_mask.hpp"
- #include <fstream>
- #include <sstream>
- #include <exception>
-@@ -15022,7 +15023,7 @@ int main(int argc, char** argv) {
-                         "mtp_max=%d lookup=%d vram_free_mib=%lld cvec=%s arena_mib=%lld pool_workers=%d pcie_frac=%.2f "
-                         "spec_min_p=%.2f conversation_cache_mib=%lld conversation_cache_slots=%d "
-                         "conversation_cache_min_free_mib=%lld conversation_cache_min_tokens=%lld "
--                        "tail_role_token=%lld vram_elastic=%d "
-+                        "tail_role_token=%lld vram_elastic=%d token_mask=2 "
-                         "prefill_cap=%lld prefill_stages=%d stream_all_min=%lld prefill_pipe=%g%s engine=" STRATA_VERSION "\n",
-                         (long long) o.max_context, o.kv.c_str(),
-                         (long long) (g.n_qsa_layers() > 0 && ss.qsa_states[ss.qsa_primary()].kv_mode == 1
-@@ -17059,6 +17060,7 @@ int main(int argc, char** argv) {
-             // a parked conversation holding it stays parked) and a later request that resumes from it does not park the
-             // branch it leaves: N queries cost one prefix, not N.  Absent = as before.
-             int64_t req_pin = 0;
-+            bool req_mask = false;   // mask=1: serve/constrain.py answers MQ before every window (token_mask.hpp)
-             // hold=N:ID (the server's thinking budget, GEN only): end the request after N emitted tokens unless token ID
-             // (</think>) came first, with the session at exactly what was emitted (serve_hold_remaining); DONE says "hold".
-             // Absent = as before.  An older engine skips the key (unknown keys are skipped), and says no "hold" in READY.
-@@ -17126,6 +17128,7 @@ int main(int argc, char** argv) {
-                     else if (key == "pcie_frac") { req_pcie_frac = std::clamp((double) fv, 0.0, 1.0); req_pcie_set = true; }
-                     else if (key == "spec_min_p") { req_spec_min_p = std::clamp((double) fv, 0.0, 1.0); req_min_p_set = true; }
-                     else if (key == "draft") req_draft = tok.substr(eq + 1);
-+                    else if (key == "mask") req_mask = std::atoi(tok.c_str() + eq + 1) != 0;
-                     else if (key == "pipe") req_pipe = std::max(0.0, (double) fv);
-                     else if (key == "aux_cpus") req_aux_cpus = std::atoi(tok.c_str() + eq + 1) != 0 ? 1 : 0;
-                     else if (key == "img_keys") {
-@@ -19561,6 +19564,11 @@ int main(int argc, char** argv) {
-             double dt_adapt_wait = 0, dt_adapt_join = 0;   // the tier's wait before a window / join after the draft (ms, summed)
-             const int64_t dt_sw0 = ajob ? a_swapped : adapt_nswaps;
-             int64_t dec_windows = 0, dec_T = 0;
-+            // STRATA_MASK_STATS=1 (plan 3-4): this request's mask windows - MQ exchanges, the average rows asked
-+            // for and answered, the average tokens adopted, the MQ round-trip ms per exchange
-+            static const bool mask_stats = std::getenv("STRATA_MASK_STATS") != nullptr;
-+            int64_t mk_exch = 0, mk_asked = 0, mk_rows = 0, mk_take = 0;
-+            double mk_ms = 0.0;
-             const int64_t decode_hits0 = drive.d.cache_hits;
-             // CS-T: the RAM and file tiers of this request (the mmap source; 0 with the arena)
-             const int64_t ram0 = src.ram_reads(), files0 = src.file_reads();
-@@ -19581,7 +19589,8 @@ int main(int argc, char** argv) {
-             const bool pl_want = pipe && pl_pw >= 2 && pl_snap_ok;
-             const char* pl_serial = !pl_want ? nullptr
-                                   : hist_n > 0 ? "repetition penalties (penalty_last_n)"
--                                  : mtp.coupled() ? "coupled draft sampling" : nullptr;
-+                                  : mtp.coupled() ? "coupled draft sampling"
-+                                  : req_mask ? "a JSON response format (token mask)" : nullptr;
-             if (pl_serial != nullptr) {   // said once per reason
-                 static std::set<std::string> said;
-                 if (said.insert(pl_serial).second)
-@@ -20299,6 +20308,13 @@ int main(int argc, char** argv) {
-             auto draft_df2 = [&](int) -> bool { return false; };
- #endif
-             if (df2_trace != nullptr) std::fprintf(df2_trace, "# request prompt %lld df2 %d spec %d\n", (long long) n, req_df2 ? 1 : 0, S_mtp);
-+            // the mask exchange now lives after the window's candidate and its drafts (plan 3-1): the drafts ride
-+            // along on the MQ line and the server's row count shrinks the window (INFO token_mask=2).  The state
-+            // persists across windows: an MF line's cut list also ends the NEXT window's drafts (plan 1-4).
-+            bool gm_on = false;
-+            std::vector<uint32_t> gm_words;
-+            std::vector<int32_t> gm_cut;
-+            int gm_rows = 0;
-             while (!pl_ran && !cancelled && produced_n < cap_now()) {
-                 int T = 1;
-                 policy.set_context(p);
-@@ -20433,15 +20449,60 @@ int main(int argc, char** argv) {
-                 }
-                 const int T_mtp = T;
-                 T += chain_n;
--                const bool timed_round = !first_window;
--                const Clock::time_point round0 = Clock::now();
--                if (p + T > o.max_context) break;
-                 window[0] = x;
-                 for (int i = 1; i < T_mtp; ++i)
-                     window[(size_t) i] = merged     ? (int32_t) ids[(size_t) (p + i)]
-                                          : from_sfx ? sbuf[(size_t) i - 1]
-                                                     : drafts[(size_t) i - 1];
-                 for (int i = 0; i < chain_n; ++i) window[(size_t) (T_mtp + i)] = cbuf[(size_t) i];
-+                // 1-4: a draft at a cut id (the end of the thinking, a tool call) ends the candidate there - the row
-+                // holding the cut id can still be adopted, nothing past it (12: a think_end inside the window never
-+                // lets the rows behind it run unconstrained)
-+                if (!gm_cut.empty()) {
-+                    for (int i = 1; i < T; ++i) {
-+                        bool hit_cut = false;
-+                        for (const int32_t c : gm_cut) hit_cut = hit_cut || window[(size_t) i] == c;
-+                        if (!hit_cut) continue;
-+                        if (i < T_mtp) chain_n = 0;
-+                        else chain_n = i - T_mtp + 1;
-+                        T = i + 1;
-+                        break;
-+                    }
-+                }
-+                // 3-1: the mask exchange, with this window's drafts on the MQ line.  The server looks them through
-+                // the grammar and answers one mask row per draft it accepts (MK: one row, MKN: n rows); the row
-+                // count is the grammar's own cap on the window.  STOP/cancel keeps its old check position.
-+                gm_on = false;
-+                gm_words.clear();
-+                gm_cut.clear();
-+                gm_rows = 0;
-+                const Clock::time_point mq0 = Clock::now();
-+                int mq_asked = 1;
-+                if (req_mask) {
-+                    std::printf("MQ");
-+                    for (int i = 1; i < T; ++i) std::printf(" %d", (int) window[(size_t) i]);   // T == 1: a bare MQ
-+                    std::printf("\n");
-+                    std::fflush(stdout);
-+                    mq_asked = T;
-+                    std::string gm_line, gm_err;
-+                    if (!next_line(gm_line)) { finish = "cancel"; break; }   // the server closed stdin
-+                    if (!strata::core::mask_parse_reply_rows(gm_line, gm_on, gm_rows, gm_words, gm_cut, gm_err)) {
-+                        std::fprintf(stderr, "strata serve: %s; the request ends\n", gm_err.c_str());
-+                        finish = "cancel";
-+                        break;
-+                    }
-+                    if (stop_req.load()) { finish = "cancel"; break; }
-+                    if (gm_on && T > gm_rows) T = gm_rows;   // 3-1/5: T = min(T_cand, rows)
-+                }
-+                if (req_mask && mask_stats) {   // 3-4
-+                    ++mk_exch;
-+                    mk_asked += mq_asked;
-+                    mk_rows += gm_on ? gm_rows : 0;
-+                    mk_ms += std::chrono::duration<double, std::milli>(Clock::now() - mq0).count();
-+                }
-+                const bool timed_round = !first_window;
-+                const Clock::time_point round0 = Clock::now();
-+                if (p + T > o.max_context) break;
-                 if (!keep_sync()) { std::printf("ERR %s\n", err.c_str()); return 1; }
-                 drive.d.layers = 0;
-                 drive.d.experts = 0;
-@@ -20616,6 +20677,20 @@ int main(int argc, char** argv) {
-                     return 1;
-                 }
-                 tr("window", p, T);
-+                // plan 7 (Phase 5, case A): the mask's rows go to verify whole - verify masks min(rows, T)
-+                // rows (4-1/4-2), so every row of a multi-row window, the bonus row a included, picks from the
-+                // masked distribution (case C).  No chain fix is needed: a masked request is forced serial
-+                // (pl_serial "a JSON response format (token mask)" ~line 9818), so the pipelined
-+                // chain_launch/chain_poll/set_source_R (10330-10355) never see a masked window; the serial
-+                // drafter reads mtp.draft(T, outv...) ~10610, and outv is ver.run()'s post-mask out[] copy -
-+                // the host re-picks land in the mapped h_out_ before that copy (verify.cpp mask block
-+                // 2039-2120, plan 4-3), so the next window drafts from the tokens actually emitted, never the
-+                // pre-mask argmax (case B does not apply).  R commit: acceptance compares the drafts against
-+                // the masked outv below, so a mask rewrite at row t caps a at t and ver.commit(a + 1) commits
-+                // exactly the rows whose inputs match the emitted tokens.
-+                const int64_t gm_n_words = gm_on && gm_rows > 0 ? (int64_t) gm_words.size() / gm_rows : 0;
-+                ver.set_token_mask(gm_on ? gm_words.data() : nullptr, gm_on ? gm_n_words : 0,
-+                                   gm_on ? gm_rows : 1);
-                 const Clock::time_point tw0 = Clock::now();
-                 // STRATA_SPEC_PROB: the MTP drafts' distributions q, judged by rejection sampling (core/spec_prob.hpp);
-                 // a suffix window and the lookup chain's tail are point masses and keep the exact-match rule
-@@ -20660,6 +20735,8 @@ int main(int argc, char** argv) {
-                 }
-                 int a = merged ? T - 1 : 0;   // a merged window commits every row, as the prompt windows do
-                 while (a < T - 1 && window[(size_t) a + 1] == outv[(size_t) a]) ++a;
-+                if (gm_on) ver.set_token_mask(nullptr, 0);
-+                a = strata::core::mask_cut_accepted(outv.data(), a, gm_cut);   // free window: nothing past </think>
-                 if (fol != nullptr && fol_lp != nullptr) {   // rows 0..a have valid logits (their inputs are the accepted tokens)
-                     std::vector<int32_t> fol_tg((size_t) a + 1, -1);
-                     for (int i = 0; i <= a; ++i) {
-@@ -20735,6 +20812,7 @@ int main(int argc, char** argv) {
-                 if (!merged) {   // (a merged window's rows are prompt tokens, not drafts)
-                     draft_offered += T - 1;
-                     draft_accepted += a;
-+                    if (req_mask && mask_stats) mk_take += a + 1;   // 3-4: adopted tokens per mask window
-                 }
-                 const bool initial_round = first_window;   // a single-row window: no proposal to learn from
-                 first_window = false;
-@@ -21019,6 +21097,13 @@ int main(int argc, char** argv) {
-                 }
-             }
-             if (drive.d.fs) std::fprintf(stderr, "strata serve: %s\n", drive.d.fs->report().c_str());
-+            if (mask_stats && mk_exch > 0) {   // 3-4: one line per request, STRATA_MASK_STATS=1
-+                const double w = (double) mk_exch;
-+                std::fprintf(stderr, "strata mask stats: %lld MQ exchanges, avg rows asked %.2f, avg rows back %.2f, "
-+                                     "avg adopted %.2f, MQ round-trip %.2f ms\n",
-+                             (long long) mk_exch, (double) mk_asked / w, (double) mk_rows / w, (double) mk_take / w,
-+                             mk_ms / w);
-+            }
-             if (!cancelled) {
-                 // a prompt stopped halfway leaves the session somewhere between two chunks: nothing to continue from
-                 // (the checkpoints taken while reading it are still good)
-diff --git a/strata_cli/launch/screens.py b/strata_cli/launch/screens.py
-index 196bb17eb..8660dbd41 100644
---- a/strata_cli/launch/screens.py
-+++ b/strata_cli/launch/screens.py
-@@ -1562,7 +1562,21 @@ class SaveScreen(Base):
-         lines = self.summary_lines()
-         warnings = self.ctx.warnings()
-         body_h = self.query_one("#body").size.height
--        full_need = 2 + len(lines) + len(warnings) + 3 + 3
-+        summary = self.query_one("#summary", Static)
-+        full = Text()
-+        full.append("Save as preset, then launch\n", style=f"bold {ACCENT}")
-+        full.append("  Name   ")
-+        full.append("(type below)\n", style=MUTE)
-+        for k, v in lines:
-+            if k == "Storage":   # one row: a long folder wrapped and pushed the last choice off an 80x24 screen
-+                v = middle_shorten(v, self.width() - 14, "…" if self.g.unicode else "...")
-+            full.append(f"  {k:<10}{v}\n")
-+        for n in warnings:
-+            full.append(f"  ! {n}\n", style=WARN)
-+        full.rstrip()
-+        # Long storage paths and warnings can occupy several rendered rows.
-+        width = max(1, summary.content_size.width or self.width())
-+        full_need = len(full.wrap(self.app.console, width)) + 3 + 3
-         compact = bool(body_h) and full_need > body_h
-         name = self.query_one("#name", Input)
-         name.set_class(compact, "slim")
-@@ -1580,18 +1594,8 @@ class SaveScreen(Base):
-                 t.append(f"  ! {warnings[0]}" + (f"  (+{len(warnings) - 1} more)" if len(warnings) > 1 else "") + "\n", style=WARN)
-             t.rstrip()
-         else:
--            t = Text()
--            t.append("Save as preset, then launch\n", style=f"bold {ACCENT}")
--            t.append("  Name   ")
--            t.append("(type below)\n", style=MUTE)
--            for k, v in lines:
--                if k == "Storage":   # one row: a long folder wrapped and pushed the last choice off an 80x24 screen
--                    v = middle_shorten(v, self.width() - 14, "…" if self.g.unicode else "...")
--                t.append(f"  {k:<10}{v}\n")
--            for n in warnings:
--                t.append(f"  ! {n}\n", style=WARN)
--            t.rstrip()
--        self.query_one("#summary", Static).update(t)
-+            t = full
-+        summary.update(t)
-         if getattr(self, "_compact", None) != compact:       # the body's height changes with it: look again once the layout has settled
-             self._compact = compact
-             self.call_after_refresh(self.paint)
-diff --git a/sycl/include/strata/core/verify.hpp b/sycl/include/strata/core/verify.hpp
-index 22ab56644..b3da16329 100644
---- a/sycl/include/strata/core/verify.hpp
-+++ b/sycl/include/strata/core/verify.hpp
-@@ -119,6 +119,17 @@ public:
-     /// picks are discarded - a prompt read through windows commits every token - so they cost no sampler launch
-     /// or sync and never read a history staged for another position.
-     void set_head_sampling(bool on) { head_sampling_ = on; if (next_) next_->set_head_sampling(on); }
-+    /// serve's constrained decoding (token_mask.hpp): the next run() sets every head logit of row 0 outside the
-+    /// mask to kMaskedLogit and samples row 0 again with the request's sampling.  The engine sets it for a T = 1
-+    /// window and clears it after (null).  `words` must stay alive until then.
-+    void set_token_mask(const uint32_t* words, int64_t n_words) {
-+        tmask_ = words;
-+        tmask_words_ = n_words;
-+        if (next_) next_->set_token_mask(words, n_words);
-+    }
-+    const uint32_t* tmask_ = nullptr;
-+    int64_t tmask_words_ = 0;
-+    std::vector<float> tmask_row_;
- 
-     /// LAYER SPLIT (multi-GPU): this verifier runs layers [layer_begin, layer_end) of every window.  A stage that
-     /// does not start at layer 0 takes its residual from `handoff_in` instead of embedding the tokens; a stage that
-diff --git a/sycl/src/core/verify.cpp b/sycl/src/core/verify.cpp
-index 971714a28..31324594c 100644
---- a/sycl/src/core/verify.cpp
-+++ b/sycl/src/core/verify.cpp
-@@ -9,6 +9,7 @@
- #include "strata/kernels/dflash2.hpp"
- #include "strata/core/remote_expert_opt.hpp"
- #include "strata/core/dma_batch.hpp"
-+#include "strata/core/token_mask.hpp"
- #include "strata/workload_trace.hpp"
- #if defined(_WIN32)
- #include <intrin.h>
-@@ -2829,6 +2830,29 @@ bool Verifier::run(int T, const int32_t *tokens, int64_t pos0, PoolMultiFn pool,
-             err = "verify: the head sampling failed";
-             return false;
-         }
-+    } // <- head sampling ends here
-+    if (tmask_ != nullptr && head_logits_ != nullptr && n_vocab_ > 0) {   // serve's token mask: row 0 (T = 1)
-+        tmask_row_.resize((size_t) n_vocab_);
-+        const size_t bytes = (size_t) n_vocab_ * sizeof(float);
-+        cs_->memcpy(tmask_row_.data(), head_logits_, bytes).wait();
-+        if (mask_apply_row(tmask_row_.data(), n_vocab_, tmask_, tmask_words_) == 0) {
-+            err = "verify: the token mask allows no token";
-+            return false;
-+        }
-+        SamplerParams msp = sampling_;
-+        msp.counter = (uint64_t) pos0;
-+        cs_->memcpy(head_logits_, tmask_row_.data(), bytes).wait();
-+        sample_tokens(head_logits_, 1, (int) n_vocab_, hist_d_, hist_len_, msp, m_out_, cs_);
-+        cs_->wait();
-+        {   // the sampler's inverse-CDF can fall past the allowed tokens on rounding: never emit a masked one
-+            volatile int32_t* o = (volatile int32_t*) h_out_;
-+            if (!mask_allows(tmask_, tmask_words_, o[0])) {
-+                const int32_t best = mask_argmax(tmask_row_.data(), n_vocab_, tmask_, tmask_words_);
-+                static bool said = false;
-+                if (!said) { said = true; std::fprintf(stderr, "strata serve: token mask: the sampler picked %d outside the mask; took %d (the best allowed)\n", (int) o[0], (int) best); }
-+                o[0] = best;
-+            }
-+        }
-     }
-     for (int t = 0; t < T; ++t) out[t] = ((volatile int32_t*) h_out_)[t];
-     // STRATA_LOGITS_DUMP=<path> (debug tap, off by default; src/core/verify.cpp's, for the gate-2 judge of the Qwen4 shapes): the window's
-diff --git a/sycl/src/program/generate.cpp b/sycl/src/program/generate.cpp
-index a12ba6691..4802572f5 100644
---- a/sycl/src/program/generate.cpp
-+++ b/sycl/src/program/generate.cpp
-@@ -131,6 +131,7 @@ namespace strata::prefill { void set_nonresident_share(double share); }   // SYC
- #include <cstdlib>
- #include <cstring>
- #include <filesystem>
-+#include "strata/core/token_mask.hpp"
- #include <fstream>
- #include <sstream>
- #include <string>
-@@ -9186,7 +9187,7 @@ int main(int argc, char **argv) try {
-                         "expert_slots_primary=%lld expert_cache_primary_mib=%lld spec=%d "
-                         "mtp_max=%d lookup=%d vram_free_mib=%lld cvec=%s arena_mib=%lld pool_workers=%d pcie_frac=%.2f "
-                         "spec_min_p=%.2f conversation_cache_mib=%lld conversation_cache_slots=%d "
--                        "conversation_cache_min_free_mib=%lld tail_role_token=%lld vram_elastic=%d%s engine=" STRATA_VERSION "\n",
-+                        "conversation_cache_min_free_mib=%lld tail_role_token=%lld vram_elastic=%d%s token_mask=1 engine=" STRATA_VERSION "\n",
-                         (long long) o.max_context, o.kv.c_str(),
-                         (long long) (g.n_qsa_layers() > 0 && ss.qsa_states[ss.qsa_primary()].kv_mode == 1
-                                          ? ss.qsa_states[ss.qsa_primary()].n_slots * 4 : 0),
-@@ -10197,6 +10198,7 @@ int main(int argc, char **argv) try {
-             int req_penalty_last_n = 0;
-             long long req_pen_from = -1;   // pen_from=N: this request continues one that began at token N (the last token of the original prompt): the penalty window starts there
-             int req_cvec = 1;   // cvec=0|1: a loaded control vector for this request (on when absent)
-+            bool req_mask = false;   // mask=1: serve/constrain.py answers MQ before every window (token_mask.hpp)
-             // SYCL port: logprobs=K (0..20) - after each "T id" an "LP logprob id:logprob ..." line with the token's
-             // log-probability and the K most likely tokens', from the verify window's head logits (before sampling,
-             // penalties and temperature). -1 (absent): no LP lines; a server that does not ask never sees one.
-@@ -10253,6 +10255,7 @@ int main(int argc, char **argv) try {
-                     }
-                     else if (key == "pcie_frac") req_pcie_frac = std::clamp((double) fv, 0.0, 1.0);
-                     else if (key == "spec_min_p") req_spec_min_p = std::clamp((double) fv, 0.0, 1.0);
-+                    else if (key == "mask") req_mask = std::atoi(tok.c_str() + eq + 1) != 0;
-                     else if (key == "img_keys") {
-                         req_img_keys.clear();
-                         const char* q = tok.c_str() + eq + 1;
-@@ -11386,7 +11389,8 @@ int main(int argc, char **argv) try {
-             const bool pl_want = pipe && pl_pw >= 2 && pl_snap2[0] != nullptr;
-             const char* pl_serial = !pl_want ? nullptr
-                                   : hist_n > 0 ? "repetition penalties (penalty_last_n)"
--                                  : mtp.coupled() ? "coupled draft sampling" : nullptr;
-+                                  : mtp.coupled() ? "coupled draft sampling"
-+                                  : req_mask ? "a JSON response format (token mask)" : nullptr;
-             if (pl_serial != nullptr) {   // said once per reason
-                 static std::set<std::string> said;
-                 if (said.insert(pl_serial).second)
-@@ -12269,6 +12273,22 @@ int main(int argc, char **argv) try {
-                 return true;
-             };
-             while (!pl_ran && !cancelled && produced_n < max_new) {
-+                // serve/constrain.py: the server's token mask for this window (token_mask.hpp); MF = free, MK = masked
-+                bool gm_on = false;
-+                std::vector<uint32_t> gm_words;
-+                std::vector<int32_t> gm_cut;
-+                if (req_mask) {
-+                    std::printf("MQ\n");
-+                    std::fflush(stdout);
-+                    std::string gm_line, gm_err;
-+                    if (!next_line(gm_line)) { finish = "cancel"; break; }   // the server closed stdin
-+                    if (!strata::core::mask_parse_reply(gm_line, gm_on, gm_words, gm_cut, gm_err)) {
-+                        std::fprintf(stderr, "strata serve: %s; the request ends\n", gm_err.c_str());
-+                        finish = "cancel";
-+                        break;
-+                    }
-+                    if (stop_req.load()) { finish = "cancel"; break; }
-+                }
-                 bool dfr_lookup = false;
-                 int dfr_T = 0, dfr_match = 0;
-                 if (df2_deferred) {   // the draft skipped for a long lookup match: the lookup if the policy takes it, else the draft now (same taps and rows)
-@@ -12294,12 +12314,13 @@ int main(int argc, char **argv) try {
-                     wr.draft_conf = o.draft_conf; wr.dprob = dprob.data();
-                     T = strata::spec::choose_window(wr);
-                 }
-+                if (gm_on) T = 1;   // a masked window is one row (token_mask.hpp): the mask exchange's reply governs
-                 if (first_window) T = 1;
-                 // a repeat of earlier context (prompt lookup) where the MTP's own first guess agrees: the policy takes it
-                 // when its expected tokens per ms, from the measured acceptance and window costs, beat the MTP window's
-                 bool from_sfx = false;
-                 int sfx_match = 0;
--                if (o.suffix_draft > 0 && !first_window) {
-+                if (!gm_on && o.suffix_draft > 0 && !first_window) {
-                     const int k = sfx.propose(S - 1, sbuf.data());
-                     sfx_match = sfx.last_match();
-                     if (k > 0 && (!draft_on || sbuf[0] == drafts[0])) {
-@@ -12307,13 +12328,13 @@ int main(int argc, char **argv) try {
-                         if (pk.lookup) { T = pk.t; from_sfx = true; }
-                     }
-                 }
--                if (dfr_lookup) {   // the lookup window chosen before the draft (the draft was skipped)
-+                if (dfr_lookup && !gm_on) {   // the lookup window chosen before the draft (the draft was skipped); never under the mask: a masked window is one row (token_mask.hpp)
-                     sfx.propose(S - 1, sbuf.data());
-                     T = dfr_T; from_sfx = true; sfx_match = dfr_match;
-                 }
-                 // --lookup-chain: what followed an earlier occurrence of the context + the MTP's drafts, after them
-                 int chain_n = 0, cm = 0;
--                if (o.lookup_chain > 0 && !first_window && !from_sfx && T < S) {
-+                if (!gm_on && o.lookup_chain > 0 && !first_window && !from_sfx && T < S) {
-                     int csrc = -1;
-                     const int nt = chain_tail(sfx, drafts.data(), T - 1, ctail);
-                     chain_n = strata::spec::propose_from_sources(lookup_src, ctail.data(), nt, T - 1,
-@@ -12371,6 +12392,7 @@ int main(int argc, char **argv) try {
-                 tr("window", p, T);
-                 strata::workload_trace::set_context(p, T, -1);
-                 strata::workload_trace::Scope verify_trace("decode.verify", nullptr, T);
-+                ver.set_token_mask(gm_on ? gm_words.data() : nullptr, gm_on ? (int64_t) gm_words.size() : 0);
-                 const Clock::time_point tw0 = Clock::now();
-                 if (!ver.run(T, window.data(), p, win_pool_fn, win_pool_user, outv.data(), err) || drive.d.failed) {
-                     std::printf("ERR %s\n", drive.d.failed && drive.d.fail ? drive.d.fail : err.c_str());
-@@ -12386,6 +12408,8 @@ int main(int argc, char **argv) try {
-                 }
-                 int a = 0;
-                 while (a < T - 1 && window[(size_t) a + 1] == outv[(size_t) a]) ++a;
-+                if (gm_on) ver.set_token_mask(nullptr, 0);
-+                a = strata::core::mask_cut_accepted(outv.data(), a, gm_cut);   // free window: nothing past </think>
-                 if (!fol.empty() && fol_lp != nullptr && !ver.window_logprobs(fol_tgt, a + 1, produced_n, -1, fol_lp, err)) {
-                     std::printf("ERR %s\n", err.c_str());
-                     return 1;
-diff --git a/tests/terminal/launch_support.py b/tests/terminal/launch_support.py
-index 012955423..51e396e2c 100644
---- a/tests/terminal/launch_support.py
-+++ b/tests/terminal/launch_support.py
+diff --git a/terminal/tests/terminal/launch_support.py b/terminal/tests/terminal/launch_support.py
+index cf9f3949e..e19d4d0cb 100644
+--- a/terminal/tests/terminal/launch_support.py
++++ b/terminal/tests/terminal/launch_support.py
 @@ -25,6 +25,9 @@ class Home:
          base = Path(self.tmp.name)
          self.base = base
@@ -3605,10 +3630,10 @@ index 012955423..51e396e2c 100644
          (base / "home").mkdir(parents=True, exist_ok=True)
          self.patch = mock.patch.dict(os.environ, self.env)
  
-diff --git a/tests/terminal/test_bench_stop.py b/tests/terminal/test_bench_stop.py
+diff --git a/terminal/tests/terminal/test_bench_stop.py b/terminal/tests/terminal/test_bench_stop.py
 index c920c4519..8222fc2ad 100644
---- a/tests/terminal/test_bench_stop.py
-+++ b/tests/terminal/test_bench_stop.py
+--- a/terminal/tests/terminal/test_bench_stop.py
++++ b/terminal/tests/terminal/test_bench_stop.py
 @@ -36,7 +36,7 @@ def alive(pid: int) -> bool:
          return True
      # a zombie answers signal 0; only its parent has not collected it
@@ -3654,10 +3679,10 @@ index c920c4519..8222fc2ad 100644
  class StopEngine(unittest.TestCase):
      def setUp(self):
          self.temp = tempfile.TemporaryDirectory(prefix="strata-benchstop-")
-diff --git a/tests/terminal/test_connections.py b/tests/terminal/test_connections.py
-index 9d829f00a..46aa35fdf 100644
---- a/tests/terminal/test_connections.py
-+++ b/tests/terminal/test_connections.py
+diff --git a/terminal/tests/terminal/test_connections.py b/terminal/tests/terminal/test_connections.py
+index cc457e271..b211a3f53 100644
+--- a/terminal/tests/terminal/test_connections.py
++++ b/terminal/tests/terminal/test_connections.py
 @@ -219,8 +219,10 @@ class ConnectionTests(unittest.TestCase):
              thread.join(timeout=2)
  
@@ -3682,11 +3707,11 @@ index 9d829f00a..46aa35fdf 100644
              code, response = self._cli("status", "--url", root, "--json")
              self.assertEqual(code, 3)
              self.assertEqual(response["error"]["message"], "server returned malformed JSON telemetry")
-diff --git a/tests/terminal/test_drafting_tuned.py b/tests/terminal/test_drafting_tuned.py
-index 291a242f4..3bbd25a72 100644
---- a/tests/terminal/test_drafting_tuned.py
-+++ b/tests/terminal/test_drafting_tuned.py
-@@ -364,7 +364,7 @@ class Fetch(Base):
+diff --git a/terminal/tests/terminal/test_drafting_tuned.py b/terminal/tests/terminal/test_drafting_tuned.py
+index f1454bc3e..cdad684fa 100644
+--- a/terminal/tests/terminal/test_drafting_tuned.py
++++ b/terminal/tests/terminal/test_drafting_tuned.py
+@@ -402,7 +402,7 @@ class Fetch(Base):
          with mock.patch.dict("os.environ", env, clear=True), mock.patch("strata_control.feed.fetch", fetch):
              self.assertIsNone(drafting_fetch.ensure_tuned(self.data))
          self.assertEqual(asked, [update_cmd.default_feed()])
@@ -3695,10 +3720,10 @@ index 291a242f4..3bbd25a72 100644
  
      def test_a_download_that_fails_the_safety_check_is_deleted_and_said(self):
          (self.host / drafting.TUNED_NAME).write_bytes(b"z" * len(TUNED_BYTES))
-diff --git a/tests/terminal/test_launch_tui.py b/tests/terminal/test_launch_tui.py
-index b949ccbe2..3bfc0d765 100644
---- a/tests/terminal/test_launch_tui.py
-+++ b/tests/terminal/test_launch_tui.py
+diff --git a/terminal/tests/terminal/test_launch_tui.py b/terminal/tests/terminal/test_launch_tui.py
+index b07c37b15..3993cbb4a 100644
+--- a/terminal/tests/terminal/test_launch_tui.py
++++ b/terminal/tests/terminal/test_launch_tui.py
 @@ -96,6 +96,12 @@ class Base(unittest.TestCase):
          p = mock.patch.object(access, "lan_ips", return_value=["192.168.1.5"])
          p.start()
@@ -3712,10 +3737,10 @@ index b949ccbe2..3bfc0d765 100644
  
      def run_app(self, coro, ctx=None, auto_run=False):
          ctx = ctx or make_ctx()
-diff --git a/tests/terminal/test_launch_tui_walk.py b/tests/terminal/test_launch_tui_walk.py
-index f5c3082d8..4bb01da26 100644
---- a/tests/terminal/test_launch_tui_walk.py
-+++ b/tests/terminal/test_launch_tui_walk.py
+diff --git a/terminal/tests/terminal/test_launch_tui_walk.py b/terminal/tests/terminal/test_launch_tui_walk.py
+index 5308318ae..d4ac58d76 100644
+--- a/terminal/tests/terminal/test_launch_tui_walk.py
++++ b/terminal/tests/terminal/test_launch_tui_walk.py
 @@ -54,7 +54,10 @@ class Walk(unittest.TestCase):
          FakeRunner.behaviour = "ok"
          FakeRunner.download = 0.0
@@ -3728,10 +3753,10 @@ index f5c3082d8..4bb01da26 100644
              p.start()
              self.addCleanup(p.stop)
  
-diff --git a/tests/terminal/test_sycl_package.py b/tests/terminal/test_sycl_package.py
-index 6f0d8dbf1..a24b639bc 100644
---- a/tests/terminal/test_sycl_package.py
-+++ b/tests/terminal/test_sycl_package.py
+diff --git a/terminal/tests/terminal/test_sycl_package.py b/terminal/tests/terminal/test_sycl_package.py
+index 816aa49bf..126c9e2b7 100644
+--- a/terminal/tests/terminal/test_sycl_package.py
++++ b/terminal/tests/terminal/test_sycl_package.py
 @@ -56,9 +56,17 @@ class ArcChoice(unittest.TestCase):
                      mock.patch.object(ec, "host_platform", return_value=platform), \
                      mock.patch.object(updater, "host_platform", return_value=platform), \
@@ -3752,10 +3777,10 @@ index 6f0d8dbf1..a24b639bc 100644
                  return updater.detect_hardware(environ or {})
  
      def pick(self, hardware):
-diff --git a/tests/terminal/test_tuiqa_wizard.py b/tests/terminal/test_tuiqa_wizard.py
-index 83ab3c1bd..006603a8d 100644
---- a/tests/terminal/test_tuiqa_wizard.py
-+++ b/tests/terminal/test_tuiqa_wizard.py
+diff --git a/terminal/tests/terminal/test_tuiqa_wizard.py b/terminal/tests/terminal/test_tuiqa_wizard.py
+index 115560bb0..946e84d85 100644
+--- a/terminal/tests/terminal/test_tuiqa_wizard.py
++++ b/terminal/tests/terminal/test_tuiqa_wizard.py
 @@ -54,6 +54,24 @@ class Base(unittest.TestCase):
  
  
@@ -3782,7 +3807,7 @@ index 83ab3c1bd..006603a8d 100644
          choices = ("Save as a preset and launch", "Launch without saving", "Save the preset and stop here")
  
 diff --git a/tools/release_manifest.py b/tools/release_manifest.py
-index 6b88627a3..d6ddc6ab6 100644
+index 9b84a3f3f..288d514e0 100644
 --- a/tools/release_manifest.py
 +++ b/tools/release_manifest.py
 @@ -89,6 +89,12 @@ def expand(manifest):
@@ -3798,18 +3823,12 @@ index 6b88627a3..d6ddc6ab6 100644
  def rewrite(text, regex, keys, manifest):
      """Replace each version group of every match of `regex` with the manifest's value."""
      def sub(m):
-@@ -127,14 +133,15 @@ def check(manifest):
-         return problems
-     if manifest["tag"] != "v" + manifest["product_version"]:
-         problems.append("tag %s does not match product_version %s" % (manifest["tag"], manifest["product_version"]))
-+    for where, (found, key) in code_versions().items():
-     for where, (found, key) in code_versions().items():
-         want = manifest.get(key, manifest["product_version"]) if key == "terminal_version" else manifest[key]
-         if where == "CMakeLists.txt (engine)":
-             # the CMake project version is Control's. The engine packages carry it, except after a Control-only hotfix (Control 0.1.59.1,
-             # engines still 0.1.59): then Control is the engine version plus one hotfix part.
--            if found != manifest["control_version"] or not (found == want or found.startswith(want + ".")):
-+            if label(found) != label(manifest["control_version"]) or not (label(found) == label(want) or label(found).startswith(label(want) + ".")):
+@@ -144,9 +150,9 @@ def check(manifest):
+             carried = bool(manifest.get("engines_from")) \
+                 and _vkey(manifest["control_version"]) > _vkey(want) \
+                 and any(a.startswith("strata-engine-%s-" % want) for a in manifest["assets"])
+-            if found != manifest["control_version"] or not (found == want or found.startswith(want + ".") or carried):
++            if label(found) != label(manifest["control_version"]) or not (label(found) == label(want) or label(found).startswith(label(want) + ".") or carried):
                  problems.append("%s says %s, docs/data/release.json %s is %s (control_version %s)" % (where, found, key, want, manifest["control_version"]))
 -        elif found != want:
 +        elif label(found) != label(want):
