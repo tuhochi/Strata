@@ -44,10 +44,20 @@ def fingerprint():
     # Reuse evidence only for exactly the same committed tree AND maintenance environment.
     if git('status', '--porcelain'):
         raise SystemExit('Validation requires a clean committed source tree')
-    values = [git('rev-parse', 'HEAD'), platform.platform(), sys.version,
+    return source_fingerprint(git('rev-parse', 'HEAD'))
+
+
+def source_fingerprint(commit):
+    values = [commit, platform.platform(), sys.version,
               subprocess.check_output([PYTHON, '-m', 'pip', 'freeze'], text=True),
               subprocess.check_output(['node', '--version'], text=True)]
     return hashlib.sha256('\n'.join(values).encode()).hexdigest()
+
+
+def cache_key(fingerprint, args, cwd, env):
+    # Tool invocation IDs and shell bookkeeping change between identical resumptions.
+    stable = {k: v for k, v in env.items() if k not in {'CODEX_TOOL_CALL_ID', '_', 'SHLVL'}}
+    return hashlib.sha256(json.dumps([fingerprint, list(map(str, args)), str(cwd), sorted(stable.items())]).encode()).hexdigest()
 
 
 def junit_counts(path):
@@ -98,8 +108,7 @@ class Pipeline:
     def command(self, name, args, cwd=ROOT, env=None, timeout=7200):
         log = self.work / (name + '.log')
         receipt_path = self.work / (name + '.receipt.json')
-        cache_key = hashlib.sha256(json.dumps([self.state.get('active_fingerprint'),
-            list(map(str, args)), str(cwd), sorted((env or self.env).items())]).encode()).hexdigest()
+        identity = cache_key(self.state.get('active_fingerprint'), args, cwd, env or self.env)
         if self.state.get('active_fingerprint') and receipt_path.exists() and log.exists():
             previous = json.loads(receipt_path.read_text())
             compatible = None
@@ -109,12 +118,14 @@ class Pipeline:
                 for evidence in self.state.get('compatible_evidence', []):
                     if name in {'main', 'tui-walk'} and not set(evidence.get('changed_files', [])) <= MAINTENANCE_ONLY:
                         continue
-                    old_key = hashlib.sha256(json.dumps([evidence['fingerprint'], list(map(str, args)),
-                        str(cwd), sorted((env or self.env).items())]).encode()).hexdigest()
-                    if previous.get('cache_key') == old_key:
+                    old_key = cache_key(evidence['fingerprint'], args, cwd, env or self.env)
+                    legacy = (previous.get('legacy_fingerprint') == evidence['fingerprint']
+                              and previous.get('tested_source_commit') == evidence['source_commit']
+                              and previous['command'] == list(map(str, args)) and previous['cwd'] == str(cwd))
+                    if previous.get('cache_key') == old_key or legacy:
                         compatible = evidence['source_commit']
                         break
-            if ((previous.get('cache_key') == cache_key or compatible) and previous['returncode'] == 0
+            if ((previous.get('cache_key') == identity or compatible) and previous['returncode'] == 0
                     and previous['log_sha256'] == hashlib.sha256(log.read_bytes()).hexdigest()):
                 if compatible:
                     previous['tested_source_commit'] = compatible
@@ -134,7 +145,8 @@ class Pipeline:
                    'tested_source_commit': self.state.get('source_commit'),
                    'seconds': round(time.monotonic() - started, 2),
                    'log': str(log), 'log_sha256': hashlib.sha256(log.read_bytes()).hexdigest()}
-        receipt['cache_key'] = cache_key
+        receipt['cache_key'] = identity
+        receipt['cache_key_version'] = 2
         write_json(receipt_path, receipt)
         print(f'[{name}] exit {code}, {receipt["seconds"]} s', flush=True)
         return receipt
@@ -160,6 +172,18 @@ class Pipeline:
                 compatible = []
                 changed = set(git('diff', '--name-only', source, new).splitlines())
                 if changed <= MAINTENANCE_ONLY | TEST_FIXTURES | PATCH_EXPORT and self.state.get('active_fingerprint'):
+                    # The first pipeline revision hashed volatile tool-call IDs. Upgrade its
+                    # receipts using the recorded source and independently rechecked dependency
+                    # fingerprint; no test result, command, time or log is changed.
+                    if source_fingerprint(source) == self.state['active_fingerprint']:
+                        for receipt_path in self.work.glob('*.receipt.json'):
+                            receipt = json.loads(receipt_path.read_text())
+                            log = pathlib.Path(receipt['log'])
+                            if not receipt.get('cache_key_version') and log.exists() and receipt['log_sha256'] == hashlib.sha256(log.read_bytes()).hexdigest():
+                                receipt['legacy_fingerprint'] = self.state['active_fingerprint']
+                                receipt['tested_source_commit'] = source
+                                receipt['migration_note'] = 'Original source/dependencies rechecked; old cache included volatile tool invocation metadata.'
+                                write_json(receipt_path, receipt)
                     compatible = [*self.state.get('compatible_evidence', []),
                         {'source_commit': source, 'fingerprint': self.state['active_fingerprint'],
                          'changed_files': sorted(changed)}]
@@ -279,9 +303,10 @@ class Pipeline:
                 if (old['returncode'] != 1 or not changed or
                         not changed <= MAINTENANCE_ONLY | TEST_FIXTURES | PATCH_EXPORT):
                     continue
-                expected = hashlib.sha256(json.dumps([evidence['fingerprint'], old['command'], old['cwd'],
-                                                     sorted(self.env.items())]).encode()).hexdigest()
-                if (old['cache_key'] != expected or old['log_sha256'] !=
+                expected = cache_key(evidence['fingerprint'], old['command'], old['cwd'], self.env)
+                legacy = (old.get('legacy_fingerprint') == evidence['fingerprint'] and
+                          old.get('tested_source_commit') == evidence['source_commit'])
+                if ((old['cache_key'] != expected and not legacy) or old['log_sha256'] !=
                         hashlib.sha256(pathlib.Path(old['log']).read_bytes()).hexdigest()):
                     continue
                 nodes = [n for n in ET.parse(main_xml).iter('testcase')

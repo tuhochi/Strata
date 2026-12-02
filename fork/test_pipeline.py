@@ -120,6 +120,15 @@ class EvidenceAndPublication(unittest.TestCase):
         with patch.object(pipeline, 'git', return_value='fork/pipeline.py\nfork/AUTOMATION.md'):
             self.assertTrue(pipeline.maintenance_only('old', 'new'))
 
+    def test_tool_call_metadata_does_not_invalidate_identical_checks(self):
+        first = {'PATH': '/tools', 'TMPDIR': '/safe/tmp', 'CODEX_TOOL_CALL_ID': 'one', 'SHLVL': '1'}
+        second = {**first, 'CODEX_TOOL_CALL_ID': 'two', 'SHLVL': '2'}
+        self.assertEqual(pipeline.cache_key('source', ['test'], '/repo', first),
+                         pipeline.cache_key('source', ['test'], '/repo', second))
+        second['TMPDIR'] = '/different/tmp'
+        self.assertNotEqual(pipeline.cache_key('source', ['test'], '/repo', first),
+                            pipeline.cache_key('source', ['test'], '/repo', second))
+
     def test_fork_tests_are_repeated_after_maintenance_correction(self):
         with tempfile.TemporaryDirectory() as tmp:
             obj = self.pipeline(pathlib.Path(tmp))
