@@ -146,7 +146,7 @@ for fmt in [None, {'type': 'json_object'}]:
         check('runtime kernels, vocabulary and picture reader included', all(p.is_file() for p in resources))
         check('prefix with spaces works without compiler or system Python', ' ' in str(prefix))
         output.write_text(json.dumps({'source_commit': source, 'platform': 'macos-arm64', 'checks': checks,
-                                      'model_execution': 'not run on atlas by owner instruction; installer starts no models',
+                                      'model_execution': 'Not run; installer verification starts no models or LLM servers',
                                       'scope': 'signed loopback fixture containing the exact release archives'}, indent=2) + '\n')
     finally:
         server.terminate()

@@ -1,41 +1,13 @@
-# Patched Apple Silicon builds
+# Gepatchte Apple-Silicon-Pakete
 
-> `v0.2.23-p1`: Signierte Installationspakete und Prüfnachweise stehen im [Release](https://github.com/tuhochi/Strata/releases/tag/v0.2.23-p1).
-> Details zum Quellcode-Update stehen im [Portierungsprotokoll](evaluation/v0.2.23-p1/STATUS.md).
+Aktuelle Fork-Version: **v0.2.24-p1**, basierend auf Upstream **v0.2.24**
+(`70ac2f24647cbd6c645de9e8916ea30435aa9f86`). Metal-Engine und Control: **0.1.72.1**.
 
-Version `v0.2.23-p1` is based on upstream `v0.2.23` (commit
-`4560d03793482ef367294cfbd86a4df8d5679e72`), with engine `0.1.70.1-metal`.
-This is the first fork release on the 0.2.23 tree and the first on upstream's
-`app/`, `engine/`, `terminal/` and `tools/` layout. It carries forward the
-automatic declared-name masking, the Responses namespace fix and the parallel
-request identifiers of the earlier fork releases. The token-mask integration
-follows upstream's v0.2.23 speculative-generation changes: masks are computed
-against each draft prefix, Metal's separate sampling path is masked, and the
-name guard stays active through prose, thinking and repeated Qwen XML calls.
-JSON masking still follows `response_format` or Responses' `text.format`; the
-tool-name guard refuses tools without a token-mask engine unless explicitly
-disabled for diagnostics. `strata_mcp` with a JSON format still needs a
-token-mask engine. The installer keeps the accepted feed sequence in the
-fork's own component folder, so a Mac that already ran upstream Strata installs
-this fork instead of refusing its feed as a replayed one.
-
-The signed release has its own [regression report](../releases/v0.2.23-p1/REGRESSION-VALIDATION.json) and
-[installation checks](../releases/v0.2.23-p1/INSTALLATION-VALIDATION.json). The
-[porting report](evaluation/v0.2.23-p1/STATUS.md) records the source checks separately.
-The previous release `v0.2.14-p2` has its own
-[regression validation](../releases/v0.2.14-p2/REGRESSION-VALIDATION.json) and
-[installation checks](../releases/v0.2.14-p2/INSTALLATION-VALIDATION.json); its
-installer test and the historical real-model measurements describe that base,
-not this one. Packages support Apple Silicon Macs with macOS 15 or newer; Intel
-Macs are not a target of this fork release.
-
-This fork tracks an official release plus a numbered patch: `v0.2.11-p1`, then
-`v0.2.11-p2` for another fix on the same release, or `v0.2.12-p1` for a new base.
-Published tags and archives are immutable. Numeric engine and Control package
-versions (for example `0.1.57.1`) remain compatible with Strata's updater.
-
-Install the ready-made Terminal and Metal engine on an Apple Silicon Mac with
-macOS 15 or newer:
+Die signierten Pakete und Prüfnachweise stehen nach erfolgreicher Veröffentlichung
+im [Release](https://github.com/tuhochi/Strata/releases/tag/v0.2.24-p1).
+Unterstützt werden Apple Silicon und macOS 15 oder neuer. Enthalten sind Terminal,
+private Python-Laufzeit und Qwen-Metal-Engine; Modellgewichte sind separat.
+Qwen3.6-35B-A3B wird von diesem Mac-Paket nicht unterstützt. Es gibt kein Desktop-DMG.
 
 ```sh
 curl -fL https://raw.githubusercontent.com/tuhochi/Strata/patched/fork/install.sh -o install-strata-fork.sh
@@ -43,28 +15,16 @@ sh install-strata-fork.sh
 ~/.local/bin/strata-fork --version
 ```
 
-To install this exact release, add `--version v0.2.23-p1`. Without it, installation
-and subsequent `strata-fork update` follow this fork's signed stable feed.
-An exact-version installation keeps its feed pinned to that release. Model
-weights are not included; use `strata-fork launch --help` to select a model or
-reuse existing model files. Existing upstream installations are kept separate.
-`STRATA_FORK_DATA_DIR` and `STRATA_FORK_BIN_DIR` select installation locations.
+Für eine feste Version: `sh install-strata-fork.sh --version v0.2.24-p1`.
+Ohne Versionsangabe folgt die Installation dem signierten stabilen Fork-Kanal.
+Bestehende Upstream-Installationen bleiben getrennt. Der private Signierschlüssel
+bleibt ausschließlich auf dem Release-Rechner und gelangt nie auf den Builder.
 
-The installer downloads prebuilt archives, verifies the update feed's signature,
-and installs the Metal component through Strata's normal hash and signature
-checks. Runtime Python and dependencies are included. No compiler, Homebrew or
-system Python is needed on the target Mac. These are command-line packages, not
-an Apple-notarized desktop app. The fork feed's public key is in
-`terminal/strata_control/update_keys.json`; the private key is kept on the release owner’s
-machine, outside Git and outside the builder.
-
-The fork's release builder packages the Qwen Metal engine for
-Qwen3.8-Flash-Next and signs it into the update feed. Strata 0.2.14 retired
-DeepSeek V4.1, so the feed ships no DeepSeek engine of its own; it carries the
-frozen 0.2.13-p1 entry so an older Terminal keeps the engine it already
-installs. Qwen3.6-35B-A3B uses a separate engine
-path that the Mac build does not support. Model-specific runtime acceptance
-still needs to be recorded on supported Apple Silicon hardware.
+Updates und neue Patch-Revisionen führt [update-release.sh](update-release.sh) aus.
+Der Ablauf, die Wiederaufnahme nach Fehlern und die Grenzen der Automatisierung
+stehen in [AUTOMATION.md](AUTOMATION.md). Veröffentlichte Tags und Pakete sind unveränderlich.
+Ältere Messungen gelten nicht automatisch für dieses Release. Modellinferenz und
+Geschwindigkeit werden durch die Installationstests nicht geprüft.
 
 ## Tool-name patch
 

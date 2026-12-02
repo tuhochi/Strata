@@ -1,5 +1,11 @@
 # Porting the fork to a newer Strata release
 
+Der wiederaufnehmbare Standardablauf ist jetzt
+`bash fork/update-release.sh v0.2.24`. Er führt bis zum veröffentlichten Release.
+Parameter, Fehlerbehandlung und Grenzen stehen in [AUTOMATION.md](AUTOMATION.md).
+Die folgende historische Checkliste erklärt die einzelnen Schritte; seit 0.2.24
+verwenden Engine und Bildleser keine externe llama.cpp-Quelle mehr.
+
 This is the checklist for taking the fork's patches onto a newer
 [Niko1221/Strata](https://github.com/Niko1221/Strata) release and shipping a new
 patched version (`v0.2.23-p1`, `v0.2.23-p2`, ...). It is written to be followed in
@@ -204,7 +210,9 @@ release's validation report. A successful compile is not a model test.
 ## 9. Publish
 
 ```sh
-git add releases fork/LATEST
+# Stage every intended file individually; never use a blanket git add.
+git add fork/LATEST
+# git add releases/<tag>/<individual-file> (repeat for every release file)
 git commit -m '[Other] publish verified vX.Y.Z-pN Apple Silicon packages'
 git tag -a vX.Y.Z-pN -m 'Upstream vX.Y.Z plus patch N'
 git push origin vX.Y.Z-pN             # the tag run creates the release with this tag

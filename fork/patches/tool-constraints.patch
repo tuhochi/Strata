@@ -71,10 +71,10 @@ index eee548dd8..ce0c8be87 100644
 +          cd terminal
 +          STRATA_TOOL_MASK_STRICT=0 "$RUNNER_TEMP/strata-runtime-venv/bin/python" -m unittest serve.test_constrain serve.test_structured
 diff --git a/docs/DETAILS.md b/docs/DETAILS.md
-index 73e86eaab..5c984c645 100644
+index 4412d990d..fdc35528a 100644
 --- a/docs/DETAILS.md
 +++ b/docs/DETAILS.md
-@@ -575,6 +575,9 @@ applies at the next start. Network, key, MCP and program keys are not editable t
+@@ -582,6 +582,9 @@ applies at the next start. Network, key, MCP and program keys are not editable t
    guessed: `bash` is not `shell`, and a reordered name (`server1_label_values` for `label_values_mcp_server1`) is not the declared one.
    A call whose envelope drifted by a token (`<=NAME>`,
    `<function:NAME>` or `<NAME>` instead of `<function=NAME>`) is read as the call when NAME is a declared tool.
@@ -84,7 +84,7 @@ index 73e86eaab..5c984c645 100644
  - **What the parser repairs, and what it leaves.** A string argument that quotes a whole tool call, or repeats its own
    `</parameter><parameter=NAME>`, stays exact (#4078). A call whose `</function>` was left out is read as the call (#4427), in the
    answer and inside the thinking. An argument the tool declares as an array or an object, or declares nothing for, is read as
-@@ -601,8 +604,9 @@ applies at the next start. Network, key, MCP and program keys are not editable t
+@@ -608,8 +611,9 @@ applies at the next start. Network, key, MCP and program keys are not editable t
    there a call for an undeclared name is returned as a `tool_use`: Claude Code runs it, where text ended the turn.
  - JSON output: `response_format: {"type":"json_object"}` or `{"type":"json_schema", ...}` on `/v1/chat/completions`. The schema
    must accept only JSON objects at its root (`"type":"object"`, or `anyOf`/`oneOf` of object schemas). Local `#` references
@@ -96,7 +96,7 @@ index 73e86eaab..5c984c645 100644
    without it the answer is only checked to be one JSON object. Malformed output returns **502** with
    `error.code: structured_output_failed`, an invalid schema **400**. JSON formats combined with tools or MCP are refused.
    Streaming buffers the answer and emits content only after validation. Math answers often hold LaTeX such as `\alpha`, which is
-@@ -690,6 +694,37 @@ applies at the next start. Network, key, MCP and program keys are not editable t
+@@ -697,6 +701,37 @@ applies at the next start. Network, key, MCP and program keys are not editable t
    cold prompt tokens then finished with no non-finite logits and nothing to clear, where the previous build poisoned
    on about seven of eight.
  
@@ -303,10 +303,10 @@ index 000000000..752ed44dc
 +
 +}  // namespace strata::core
 diff --git a/engine/include/strata/core/verify.hpp b/engine/include/strata/core/verify.hpp
-index b142101ec..3fb2d1d91 100644
+index b8aa2fb01..f664c505e 100644
 --- a/engine/include/strata/core/verify.hpp
 +++ b/engine/include/strata/core/verify.hpp
-@@ -195,6 +195,24 @@ public:
+@@ -203,6 +203,24 @@ public:
      /// picks are discarded - a prompt read through windows commits every token - so they cost no sampler launch
      /// or sync and never read a history staged for another position.
      void set_head_sampling(bool on) { head_sampling_ = on; if (next_) next_->set_head_sampling(on); }
@@ -332,15 +332,15 @@ index b142101ec..3fb2d1d91 100644
      /// LAYER SPLIT (multi-GPU): this verifier runs layers [layer_begin, layer_end) of every window.  A stage that
      /// does not start at layer 0 takes its residual from `handoff_in` instead of embedding the tokens; a stage that
 diff --git a/engine/metal/CMakeLists.txt b/engine/metal/CMakeLists.txt
-index d2714b31d..120ed1ad4 100644
+index b54f5ebd3..e35397762 100644
 --- a/engine/metal/CMakeLists.txt
 +++ b/engine/metal/CMakeLists.txt
-@@ -154,7 +154,8 @@ file(GLOB STRATA_METAL_ENGINE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_D
+@@ -219,7 +219,8 @@ file(GLOB STRATA_METAL_ENGINE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_D
  
  add_library(strata_metal_host STATIC ${STRATA_METAL_HOST_SOURCES})
  target_include_directories(strata_metal_host PUBLIC ${STRATA_ROOT}/include ${S}/core ${STRATA_ROOT}/third_party/ggml)
--target_compile_definitions(strata_metal_host PUBLIC STRATA_NATIVE_EXPERTS=1 STRATA_HAVE_DFLASH2=1 STRATA_VERSION="0.1.70-metal")
-+set(STRATA_FORK_ENGINE_VERSION "0.1.70" CACHE STRING "Fork engine package version")
+-target_compile_definitions(strata_metal_host PUBLIC STRATA_NATIVE_EXPERTS=1 STRATA_HAVE_DFLASH2=1 STRATA_VERSION="0.1.72-metal")
++set(STRATA_FORK_ENGINE_VERSION "0.1.72" CACHE STRING "Fork engine package version")
 +target_compile_definitions(strata_metal_host PUBLIC STRATA_NATIVE_EXPERTS=1 STRATA_HAVE_DFLASH2=1 STRATA_VERSION="${STRATA_FORK_ENGINE_VERSION}-metal")
  target_compile_options(strata_metal_host PRIVATE -Wno-unused-parameter -Wno-deprecated-declarations)
  target_link_libraries(strata_metal_host PUBLIC strata_gpu_metal)
@@ -425,10 +425,10 @@ index 78a99311d..661574ad3 100644
  void window_reset(const strata::core::SessionState* ss) {
      if (g_the_window == nullptr || !g_the_window->ready()) return;
 diff --git a/engine/src/core/verify.cpp b/engine/src/core/verify.cpp
-index 200ee638d..7a27a356e 100644
+index a87f284ee..328f6a0e9 100644
 --- a/engine/src/core/verify.cpp
 +++ b/engine/src/core/verify.cpp
-@@ -16,6 +16,7 @@
+@@ -17,6 +17,7 @@
  #include "strata/core/window_evict.hpp"
  #include "strata/core/expert_nibble.hpp"
  #include "strata/core/pin_budget.hpp"
@@ -436,7 +436,7 @@ index 200ee638d..7a27a356e 100644
  #if defined(STRATA_VERIFY_HGL)
  #include "strata/core/host_graph_launch.hpp"
  #endif
-@@ -107,6 +108,7 @@ bool window_run(void* w, int T, const int32_t* tokens, int64_t pos0, bool head,
+@@ -108,6 +109,7 @@ bool window_run(void* w, int T, const int32_t* tokens, int64_t pos0, bool head,
  bool window_commit(void* w, int n_keep, std::string& err);
  bool window_copy_logits(void* w, int t, float* host);
  void window_set_sampling(void* w, const strata::kernels::SamplerParams* sp, const int32_t* hist, int hist_len);
@@ -444,7 +444,7 @@ index 200ee638d..7a27a356e 100644
  const float* window_logits(void* w, int t);   // row t of the last window's head logits, null past its rows (#879)
  bool window_sample_slot_row(void* w, int row, const strata::kernels::SamplerParams& sp, const int32_t* hist, int hist_len, int32_t* tok, std::string& err);
  bool window_init_slots(void* w, const std::vector<strata::core::SessionState*>& slots, std::string& err);
-@@ -3803,6 +3805,11 @@ bool Verifier::run(int T, const int32_t* tokens, int64_t pos0, PoolMultiFn pool,
+@@ -3826,6 +3828,11 @@ bool Verifier::run(int T, const int32_t* tokens, int64_t pos0, PoolMultiFn pool,
              strata::metal_engine::window_set_sampling(metal_, nullptr, nullptr, 0);
          }
      }
@@ -456,7 +456,7 @@ index 200ee638d..7a27a356e 100644
      if (!strata::metal_engine::window_run(metal_, T, tokens, pos0, head_sampling_, out, err)) return false;
      // #879 on Metal: the CUDA path records the fact with its device row check inside run(); this branch returned
      // before note_nonfinite, so a window whose logits had gone non-finite streamed the sampler's token-0 "no
-@@ -4189,6 +4196,36 @@ bool Verifier::run(int T, const int32_t* tokens, int64_t pos0, PoolMultiFn pool,
+@@ -4238,6 +4245,36 @@ bool Verifier::run(int T, const int32_t* tokens, int64_t pos0, PoolMultiFn pool,
          if (tap_split_ && !batch_rec_) tap_write(T, tokens, pos0);
          return true;
      }
@@ -493,7 +493,7 @@ index 200ee638d..7a27a356e 100644
      const bool sampled = !sampling_.greedy && sampling_.temperature > 0.0f;
      if (head_sampling_ && (sampled || hist_d_ != nullptr || sampling_.logit_bias != nullptr)) {
          ensure_full_logits(T, false);
-@@ -4231,6 +4268,39 @@ bool Verifier::run(int T, const int32_t* tokens, int64_t pos0, PoolMultiFn pool,
+@@ -4280,6 +4317,39 @@ bool Verifier::run(int T, const int32_t* tokens, int64_t pos0, PoolMultiFn pool,
              err = "verify: the head sampling failed";
              return false;
          }
@@ -534,10 +534,10 @@ index 200ee638d..7a27a356e 100644
      if (measure) {
          for (int t = 0; t < T; ++t)
 diff --git a/engine/src/program/generate.cpp b/engine/src/program/generate.cpp
-index af2724f6a..4945110e6 100644
+index cb4752323..e19277c9a 100644
 --- a/engine/src/program/generate.cpp
 +++ b/engine/src/program/generate.cpp
-@@ -229,6 +229,7 @@ bool draft_vocab_whole_head();       // STRATA_METAL_DRAFT_VOCAB=full
+@@ -233,6 +233,7 @@ bool draft_vocab_whole_head();       // STRATA_METAL_DRAFT_VOCAB=full
  #include <cstdlib>
  #include <cstring>
  #include <filesystem>
@@ -545,7 +545,7 @@ index af2724f6a..4945110e6 100644
  #include <fstream>
  #include <sstream>
  #include <exception>
-@@ -16202,7 +16203,7 @@ int main(int argc, char** argv) {
+@@ -16339,7 +16340,7 @@ int main(int argc, char** argv) {
                          "mtp_max=%d lookup=%d vram_free_mib=%lld cvec=%s arena_mib=%lld pool_workers=%d pcie_frac=%.2f "
                          "spec_min_p=%.2f conversation_cache_mib=%lld conversation_cache_slots=%d "
                          "conversation_cache_min_free_mib=%lld conversation_cache_min_tokens=%lld "
@@ -554,7 +554,7 @@ index af2724f6a..4945110e6 100644
                          "prefill_cap=%lld prefill_stages=%d stream_all_min=%lld prefill_pipe=%g%s engine=" STRATA_VERSION "\n",
                          (long long) o.max_context, o.kv.c_str(),
                          (long long) (g.n_qsa_layers() > 0 && ss.qsa_states[ss.qsa_primary()].kv_mode == 1
-@@ -18852,6 +18853,7 @@ int main(int argc, char** argv) {
+@@ -18989,6 +18990,7 @@ int main(int argc, char** argv) {
              // a parked conversation holding it stays parked) and a later request that resumes from it does not park the
              // branch it leaves: N queries cost one prefix, not N.  Absent = as before.
              int64_t req_pin = 0;
@@ -562,7 +562,7 @@ index af2724f6a..4945110e6 100644
              // hold=N:ID (the server's thinking budget, GEN only): end the request after N emitted tokens unless token ID
              // (</think>) came first, with the session at exactly what was emitted (serve_hold_remaining); DONE says "hold".
              // Absent = as before.  An older engine skips the key (unknown keys are skipped), and says no "hold" in READY.
-@@ -18922,6 +18924,7 @@ int main(int argc, char** argv) {
+@@ -19059,6 +19061,7 @@ int main(int argc, char** argv) {
                      else if (key == "pcie_frac") { req_pcie_frac = std::clamp((double) fv, 0.0, 1.0); req_pcie_set = true; }
                      else if (key == "spec_min_p") { req_spec_min_p = std::clamp((double) fv, 0.0, 1.0); req_min_p_set = true; }
                      else if (key == "draft") req_draft = tok.substr(eq + 1);
@@ -570,7 +570,7 @@ index af2724f6a..4945110e6 100644
                      else if (key == "pipe") req_pipe = std::max(0.0, (double) fv);
                      else if (key == "aux_cpus") req_aux_cpus = std::atoi(tok.c_str() + eq + 1) != 0 ? 1 : 0;
                      else if (key == "slot_read") req_slot_read = std::atoi(tok.c_str() + eq + 1) != 0;
-@@ -21791,6 +21794,11 @@ int main(int argc, char** argv) {
+@@ -21928,6 +21931,11 @@ int main(int argc, char** argv) {
              double dt_adapt_wait = 0, dt_adapt_join = 0;   // the tier's wait before a window / join after the draft (ms, summed)
              const int64_t dt_sw0 = ajob ? a_swapped : adapt_nswaps;
              int64_t dec_windows = 0, dec_T = 0;
@@ -582,7 +582,7 @@ index af2724f6a..4945110e6 100644
              const int64_t decode_hits0 = drive.d.cache_hits;
              // CS-T: the RAM and file tiers of this request (the mmap source; 0 with the arena)
              const int64_t ram0 = src.ram_reads(), files0 = src.file_reads();
-@@ -21811,7 +21819,8 @@ int main(int argc, char** argv) {
+@@ -21948,7 +21956,8 @@ int main(int argc, char** argv) {
              const bool pl_want = pipe && pl_pw >= 2 && pl_snap_ok;
              const char* pl_serial = !pl_want ? nullptr
                                    : hist_n > 0 ? "repetition penalties (penalty_last_n)"
@@ -592,7 +592,7 @@ index af2724f6a..4945110e6 100644
              if (pl_serial != nullptr) {   // said once per reason
                  static std::set<std::string> said;
                  if (said.insert(pl_serial).second)
-@@ -22662,6 +22671,13 @@ int main(int argc, char** argv) {
+@@ -22799,6 +22808,13 @@ int main(int argc, char** argv) {
              auto draft_df2 = [&](int) -> bool { return false; };
  #endif
              if (df2_trace != nullptr) std::fprintf(df2_trace, "# request prompt %lld df2 %d spec %d\n", (long long) n, req_df2 ? 1 : 0, S_mtp);
@@ -606,7 +606,7 @@ index af2724f6a..4945110e6 100644
              while (!pl_ran && !cancelled && produced_n < cap_now()) {
                  int T = 1;
                  policy.set_context(p);
-@@ -22796,15 +22812,60 @@ int main(int argc, char** argv) {
+@@ -22933,15 +22949,60 @@ int main(int argc, char** argv) {
                  }
                  const int T_mtp = T;
                  T += chain_n;
@@ -670,7 +670,7 @@ index af2724f6a..4945110e6 100644
                  if (!keep_sync()) { std::printf("ERR %s\n", err.c_str()); return 1; }
                  drive.d.layers = 0;
                  drive.d.experts = 0;
-@@ -22979,6 +23040,20 @@ int main(int argc, char** argv) {
+@@ -23116,6 +23177,20 @@ int main(int argc, char** argv) {
                      return 1;
                  }
                  tr("window", p, T);
@@ -691,7 +691,7 @@ index af2724f6a..4945110e6 100644
                  const Clock::time_point tw0 = Clock::now();
                  // STRATA_SPEC_PROB: the MTP drafts' distributions q, judged by rejection sampling (core/spec_prob.hpp);
                  // a suffix window and the lookup chain's tail are point masses and keep the exact-match rule
-@@ -23028,6 +23103,8 @@ int main(int argc, char** argv) {
+@@ -23165,6 +23240,8 @@ int main(int argc, char** argv) {
                  }
                  int a = merged ? T - 1 : 0;   // a merged window commits every row, as the prompt windows do
                  while (a < T - 1 && window[(size_t) a + 1] == outv[(size_t) a]) ++a;
@@ -700,7 +700,7 @@ index af2724f6a..4945110e6 100644
                  if (fol != nullptr && fol_lp != nullptr) {   // rows 0..a have valid logits (their inputs are the accepted tokens)
                      std::vector<int32_t> fol_tg((size_t) a + 1, -1);
                      for (int i = 0; i <= a; ++i) {
-@@ -23105,6 +23182,7 @@ int main(int argc, char** argv) {
+@@ -23242,6 +23319,7 @@ int main(int argc, char** argv) {
                  if (!merged) {   // (a merged window's rows are prompt tokens, not drafts)
                      draft_offered += T - 1;
                      draft_accepted += a;
@@ -708,7 +708,7 @@ index af2724f6a..4945110e6 100644
                  }
                  const bool initial_round = first_window;   // a single-row window: no proposal to learn from
                  first_window = false;
-@@ -23390,6 +23468,13 @@ int main(int argc, char** argv) {
+@@ -23527,6 +23605,13 @@ int main(int argc, char** argv) {
                  }
              }
              if (drive.d.fs) std::fprintf(stderr, "strata serve: %s\n", drive.d.fs->report().c_str());
@@ -787,7 +787,7 @@ index 3e8746f92..c3bcc4afe 100644
      for (int t = 0; t < T; ++t) out[t] = ((volatile int32_t*) h_out_)[t];
      // STRATA_LOGITS_DUMP=<path> (debug tap, off by default; src/core/verify.cpp's, for the gate-2 judge of the Qwen4 shapes): the window's
 diff --git a/engine/sycl/src/program/generate.cpp b/engine/sycl/src/program/generate.cpp
-index 6254b9fc1..f142ecf28 100644
+index 3c1dfb125..ed14014b7 100644
 --- a/engine/sycl/src/program/generate.cpp
 +++ b/engine/sycl/src/program/generate.cpp
 @@ -142,6 +142,7 @@ namespace strata::prefill { void set_nonresident_share(double share); }   // SYC
@@ -905,10 +905,10 @@ index 6254b9fc1..f142ecf28 100644
                      std::printf("ERR %s\n", err.c_str());
                      return 1;
 diff --git a/terminal/data/settings-register.json b/terminal/data/settings-register.json
-index b4f9de584..076bd8af9 100644
+index 5f51e993c..0d9d963bb 100644
 --- a/terminal/data/settings-register.json
 +++ b/terminal/data/settings-register.json
-@@ -27001,6 +27001,39 @@
+@@ -32924,6 +32924,39 @@
     "retire_after": "",
     "retired_in": ""
    },
@@ -1926,10 +1926,10 @@ index e648d4104..4f0206763 100644
      if choice == "none":
          return None, names, skipped
 diff --git a/terminal/serve/server.py b/terminal/serve/server.py
-index cb4a70f4b..7a0c83f81 100644
+index 63e1a31ca..b0a100467 100644
 --- a/terminal/serve/server.py
 +++ b/terminal/serve/server.py
-@@ -356,6 +356,7 @@ from serve import launch_identity  # noqa: E402
+@@ -358,6 +358,7 @@ from serve import launch_identity  # noqa: E402
  from serve import logit_bias as bias_api  # noqa: E402
  from serve import lifeline  # noqa: E402
  from serve.structured import StructuredOutputError, prepare_format, validated_json, extract_json  # noqa: E402
@@ -1937,7 +1937,7 @@ index cb4a70f4b..7a0c83f81 100644
  from serve import responses as responses_api  # noqa: E402
  from serve.responses import ResponsesError, error_body as responses_error_body  # noqa: E402
  from serve import images as images_api  # noqa: E402
-@@ -533,12 +534,17 @@ class MockEngine:
+@@ -535,12 +536,17 @@ class MockEngine:
      def generate(self, ids, max_new, sampling, cancel, embeddings=None):
          self.last_prompt = list(ids)
          self.last_embeddings = embeddings
@@ -1955,7 +1955,7 @@ index cb4a70f4b..7a0c83f81 100644
          for t in self.script[:max_new]:
              if cancel.is_set():
                  return
-@@ -1411,6 +1417,22 @@ class StrataEngine:
+@@ -1433,6 +1439,22 @@ class StrataEngine:
              if time.time() > deadline:
                  raise EngineDied("the engine did not answer the VRAM command")
  
@@ -1978,7 +1978,7 @@ index cb4a70f4b..7a0c83f81 100644
      def pen_from_key(self, orig_len: int, prompt_len: int) -> str:
          """` pen_from=N` for a leg that continues a request (prompt + what it generated): where the reply began, Strata's penalty window start. The all-cards split engine
          (sFNX) and Hy4-Flash (`strata-hy4`) refuse the key (GEN: unknown/unsupported key pen_from): it is not sent."""
-@@ -2760,6 +2782,9 @@ class StrataEngine:
+@@ -2788,6 +2810,9 @@ class StrataEngine:
          # an image request takes the same sampling keys as text (#75: it used to decode greedily whatever was asked)
          head = f"GENI {int(max_new)}{self.sampling_keys(sampling or {}, hy4=getattr(self, 'hy4_engine', False), inkling=getattr(self, 'inkling_engine', False))} {embeddings}" if embeddings else \
              f"GEN {int(max_new)}{self.sampling_keys(sampling or {}, hy4=getattr(self, 'hy4_engine', False), inkling=getattr(self, 'inkling_engine', False))}"
@@ -1988,7 +1988,7 @@ index cb4a70f4b..7a0c83f81 100644
          if prefill_only:                                 # split serving (serve/split.py): read the prompt, make no token
              if embeddings or int(max_new) != 0:
                  raise ValueError("prefill_only is a text prompt and max_new 0")
-@@ -2818,13 +2843,21 @@ class StrataEngine:
+@@ -2846,13 +2871,21 @@ class StrataEngine:
                      raise self._engine_died(proc0)
                  heard = time.monotonic()                  # any line is output: T, PP, RESUME, INFO ...
                  beat = heard
@@ -2010,7 +2010,7 @@ index cb4a70f4b..7a0c83f81 100644
                      if want_lp:
                          # the engine writes the token and its `LP` line in one flush, so the line is
                          # here now; an engine without logprobs leaves the next line a normal one
-@@ -2896,6 +2929,9 @@ class StrataEngine:
+@@ -2924,6 +2957,9 @@ class StrataEngine:
                      except queue.Empty:
                          raise self._silent("the engine did not finish the request after it was stopped (STOP) "
                                             f"within {allow:.0f} s") from None
@@ -2020,7 +2020,7 @@ index cb4a70f4b..7a0c83f81 100644
                      if line is None or line.startswith("ERR"):
                          break
                      if line.startswith("DONE"):
-@@ -4482,6 +4518,60 @@ class Service:
+@@ -4517,6 +4553,60 @@ class Service:
              self.prompts = PromptEncoder(tokenizer, keep=slots) if slots is not None and slots > 0 \
                  else PromptEncoder(tokenizer)
  
@@ -2081,7 +2081,7 @@ index cb4a70f4b..7a0c83f81 100644
      def set_family(self, family: str | None) -> None:
          """The model family (None: the Qwen form this server was written for)."""
          self.family = family
-@@ -5580,7 +5670,9 @@ class Service:
+@@ -5674,7 +5764,9 @@ class Service:
              "service": "strata", "model": self.model,
              "loaded": self.loaded(), "auto_load": hasattr(self.engine, "restart"),
              "structured_output": {"formats": ["json_object", "json_schema"], "method": "prompt_and_validate",
@@ -2092,7 +2092,7 @@ index cb4a70f4b..7a0c83f81 100644
              "engine": (getattr(self.engine, "info", {}) or {}).get("version"),
              "started": int(self.started_at), "uptime_s": int(time.time() - self.started_at),
              "cache_max_tokens": ctx,
-@@ -6184,7 +6276,8 @@ class Service:
+@@ -6285,7 +6377,8 @@ class Service:
              return out
          forced_text = force                             # (a): the retry opens a forced call again (tool_choice)
          opening = []                                    # without thinking the prompt ends with the forced opening:
@@ -2102,7 +2102,7 @@ index cb4a70f4b..7a0c83f81 100644
              opening, force = parser.feed(force), None
          tail = ""                                       # the last characters written (the newlines before a call)
          answered, close_retried = False, False          # #1053: content or a call came out; the thinking was closed
-@@ -6318,6 +6411,7 @@ class Service:
+@@ -6419,6 +6512,7 @@ class Service:
                          hold_end = te[0] if len(te) == 1 else None
                      for ev in opening:
                          yield "event", ev
@@ -2110,7 +2110,7 @@ index cb4a70f4b..7a0c83f81 100644
                      pass_n = 0      # (the passes of this request sent so far)
                      while True:
                          segment_before = getattr(self.engine, "last", None)
-@@ -6544,6 +6638,8 @@ class Service:
+@@ -6645,6 +6739,8 @@ class Service:
                                      for ev in evs:
                                          yield "event", ev
                                  prompt = prompt + seg + extra
@@ -2119,7 +2119,7 @@ index cb4a70f4b..7a0c83f81 100644
                                  finish = "length"
                                  continue
                          if (held and not (wrap or opens) and not cancel.is_set() and finish != "stop" and not repeated
-@@ -6643,6 +6739,8 @@ class Service:
+@@ -6756,6 +6852,8 @@ class Service:
                              finish = "stop"
                              break
                          prompt = prompt + seg + extra
@@ -2128,7 +2128,7 @@ index cb4a70f4b..7a0c83f81 100644
                      if cancel.is_set():
                          finish = "cancel"
                      elif looped:
-@@ -7139,6 +7237,12 @@ def structured_chunks(chunks, validator):
+@@ -7252,6 +7350,12 @@ def structured_chunks(chunks, validator):
              return
          result = openai_collect(buffered)
          choice = result["choices"][0]
@@ -2141,7 +2141,7 @@ index cb4a70f4b..7a0c83f81 100644
          content = validated_json(choice["message"]["content"], validator, choice["finish_reason"])
          # logprobs: the entries spell what the model wrote, which this function replaces with the
          # canonical JSON.  `_structured_logprobs` gives back the form the tokens spell, or None.
-@@ -8430,8 +8534,13 @@ def make_handler(svc: Service):
+@@ -8600,8 +8704,13 @@ def make_handler(svc: Service):
              if tool_choice_of(req.get("tool_choice"))[0] == "none":   # as the Responses route: no tools are offered
                  tools = None
              force = svc.force_text(forced_call(req.get("tool_choice"), tools))      # a bad value is a 400 before anything is sent
@@ -3594,7 +3594,7 @@ index 000000000..883d28266
 +if __name__ == '__main__':
 +    unittest.main()
 diff --git a/terminal/setup.py b/terminal/setup.py
-index 4dfd977b2..0587e7007 100644
+index e7e1b8fa4..8c0aa04e8 100644
 --- a/terminal/setup.py
 +++ b/terminal/setup.py
 @@ -302,7 +302,8 @@ ENGINE12_DIR = "engine-cuda12"

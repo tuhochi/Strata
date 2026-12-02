@@ -1,0 +1,81 @@
+# Fork-Updates ausführen
+
+Ein vollständiges Update einschließlich Commit, Tag, signierten Apple-Silicon-Paketen
+und GitHub-Release startet mit:
+
+```sh
+bash fork/update-release.sh v0.2.24
+```
+
+Für eine weitere Korrektur derselben Upstream-Version zuerst die geprüfte Korrektur
+im Fork committen und eine neue Patch-Revision angeben:
+
+```sh
+bash fork/update-release.sh v0.2.24 --patch 2
+```
+
+Der Aufruf veröffentlicht tatsächlich. Für eine begrenzte Ausführung gibt es
+`--phase prepare`, `--phase validate`, `--phase build` und `--phase stage`.
+`--help` zeigt alle Parameter. `--builder` wählt einen SSH-Host, standardmäßig
+`atlas`. Der Builder startet keine Modelle oder LLM-Server und verändert keine
+Service-Profile. Der private Signierschlüssel bleibt auf dem Release-Rechner.
+Die Automatisierung greift nicht auf den Mac Studio zu.
+
+## Voraussetzungen
+
+Der Ausgangsstand muss sauber und committet sein. Benötigt werden Python mit
+venv/pip, Git mit Push-Zugriff auf den Fork, Node/npm, CMake/Ninja, ein C++-Compiler,
+rsync, SSH zum Apple-Silicon-Builder und der bereits eingerichtete Signierschlüssel.
+Das Bash-Skript richtet unter `~/.cache/strata-fork/maintenance-venv` eine isolierte
+Python-Umgebung ein. `STRATA_FORK_PYTHON` kann eine vorhandene Umgebung auswählen.
+Tests verwenden `/tmp` und die CMake-/Ninja-Programme dieser Umgebung.
+
+## Ablauf
+
+1. Offiziellen Tag holen, eigenen Versionsbranch anlegen und Upstream mergen.
+   Exakt bekannte Versionskonflikte werden anhand der gemeinsamen Basis erkannt.
+   Zusätzliche Änderungen in denselben Dateien verlangen eine Prüfung.
+2. Versionsmetadaten, README und exportierten Fork-Patch erneuern und einzeln stagen.
+   Den geprüften Quellstand committen.
+3. Unabhängige Python-, Server-, Host- und Fork-Tests parallel ausführen. Die
+   TUI-Walk-Tests laufen nach dem Python-Hauptlauf. Danach CPU bauen und testen.
+   Bekannte CPU-Fehler werden erneut am aktuellen unveränderten Upstream geprüft;
+   neue oder abweichende Fehler blockieren die Veröffentlichung.
+4. Metal-Engine, Bildleser und Terminal auf dem Builder aus dem exakten Commit bauen.
+5. Pakete lokal signieren. Auf dem Builder in einem frischen Pfad mit Leerzeichen
+   installieren und prüfen; Quell- und Build-Verzeichnisse sind dabei vorübergehend
+   ausgeblendet und werden auch bei einem Prüffehler wiederhergestellt.
+6. Tatsächliche Testnachweise und deutsche Release-Notizen erzeugen. Prüfsummen
+   und Signaturen verifizieren und Release-Dateien einzeln stagen und committen.
+7. Zuerst den unveränderlichen Tag pushen und den erfolgreichen GitHub-Workflow
+   abwarten. Downloads prüfen. Erst danach `patched` pushen und verifizieren,
+   dass GitHub genau dieses Release als „Latest“ meldet.
+
+Die Tests sind unabhängig von der Veröffentlichung ausführbar. Ein passender
+Quellcommit und die Wartungsumgebung bilden den Schlüssel für gespeicherte
+Prüfergebnisse. Erfolgreiche Einzelschritte werden nur bei identischen Eingaben
+und unverändertem Protokoll wiederverwendet; fehlgeschlagene Prüfungen laufen erneut.
+Eine Quellkorrektur entwertet die vorherigen Test- und Build-Nachweise.
+
+## Fehler beheben und wiederaufnehmen
+
+Bei einem unbekannten Merge-Konflikt hält der Ablauf an. Konflikte fachlich prüfen,
+die betroffenen Dateien einzeln stagen und denselben Aufruf mit `--resume` wiederholen:
+
+```sh
+bash fork/update-release.sh v0.2.24 --resume
+```
+
+Bei einem Testfehler stehen Befehl, Laufzeit, Exit-Code und Protokoll unter
+`~/.cache/strata-fork/pipeline/<Fork-Tag>/`. Eine notwendige Quellkorrektur prüfen,
+den Patch mit `python fork/refresh-patch.py` erneuern, Dateien einzeln stagen und
+committen. Derselbe Aufruf setzt das Update mit neuem Prüflauf fort, solange noch
+keine Pakete für diese Revision signiert wurden. Danach eine neue Patch-Revision
+verwenden. Vorhandene Release-Verzeichnisse und Tags werden nicht überschrieben.
+
+Ein Skript kann beliebige fachliche Fehler nicht zuverlässig selbst reparieren.
+Es korrigiert nur die getesteten Versionsanpassungen. Neue Fehler oder Konflikte
+werden sichtbar gemeldet; Tests werden nicht entfernt und Fehler nicht pauschal
+ignoriert. Die automatische Veröffentlichung ist kein Ersatz für ein Review
+neuer Upstream-Funktionen. Inferenz, Geschwindigkeit und CUDA/HIP/SYCL-Hardware
+werden von diesem Ablauf nicht geprüft und im Release als nicht ausgeführt genannt.
