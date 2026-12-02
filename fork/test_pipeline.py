@@ -192,5 +192,38 @@ class InstallationRecovery(unittest.TestCase):
             self.assertTrue(all((path / 'preserved').read_text() == 'source or build' for path in paths))
 
 
+class TargetedCorrection(unittest.TestCase):
+    def test_every_failed_and_changed_module_is_rechecked_and_original_failure_is_preserved(self):
+        # A foreign /tmp/.git marker must not contaminate the test of our temp-folder guard.
+        with tempfile.TemporaryDirectory(dir=pathlib.Path.home(), prefix='.strata-pipeline-test-') as tmp:
+            root = pathlib.Path(tmp)
+            obj = pipeline.Pipeline.__new__(pipeline.Pipeline)
+            obj.work, obj.env = root, {}
+            obj.state = {'source_commit': 'new', 'active_fingerprint': 'new-fp',
+                'compatible_evidence': [{'source_commit': 'old', 'fingerprint': 'old-fp',
+                    'changed_files': ['terminal/tests/terminal/test_launch_hy4_flash.py']}]}
+            (root / 'main.xml').write_text('<testsuite tests="2" failures="1" skipped="0">'
+                '<testcase classname="tests.terminal.test_launch_install.Feed" name="broken"><failure/></testcase>'
+                '<testcase classname="tests.terminal.test_launch_install.Feed" name="passed"/></testsuite>')
+            log = root / 'main.log'; log.write_text('actual initial failure')
+            pipeline.write_json(root / 'main.receipt.json', {'command': ['pytest'], 'cwd': '/old',
+                'returncode': 1, 'log': str(log), 'log_sha256': __import__('hashlib').sha256(log.read_bytes()).hexdigest(),
+                'cache_key': 'legacy', 'legacy_fingerprint': 'old-fp', 'tested_source_commit': 'old'})
+            calls = []
+            def checked(name, args, **kwargs):
+                calls.append((name, args))
+                (root / 'corrected.xml').write_text('<testsuite tests="20" failures="0" errors="0" skipped="1"/>')
+                return {'returncode': 0}
+            obj.checked = checked
+            report = obj.main_python()
+            self.assertEqual(calls[0][0], 'main-corrected-modules')
+            self.assertIn('tests/terminal/test_launch_install.py', calls[0][1])
+            self.assertIn('tests/terminal/test_launch_hy4_flash.py', calls[0][1])
+            self.assertEqual(report['initial_full_run']['returncode'], 1)
+            self.assertEqual(report['initial_full_run']['counts']['failures'], 1)
+            self.assertTrue(report['all_original_failures_rechecked'])
+            self.assertFalse(report['full_suite_repeated_after_correction'])
+
+
 if __name__ == '__main__':
     unittest.main()
