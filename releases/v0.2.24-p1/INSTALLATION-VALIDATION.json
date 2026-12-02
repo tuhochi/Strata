@@ -1,0 +1,61 @@
+{
+  "source_commit": "7dd72be9bd2e56714d58ab69a8589c4eff72788c",
+  "platform": "macos-arm64",
+  "checks": [
+    {
+      "case": "feed signature verified with bundled fork public key",
+      "passed": true
+    },
+    {
+      "case": "empty isolated model registry before engine installation",
+      "passed": true
+    },
+    {
+      "case": "engine installation tested version only, no model or server start",
+      "passed": true
+    },
+    {
+      "case": "private bundled Python runtime",
+      "passed": true
+    },
+    {
+      "case": "packaged ARM llguidance and name guard reject undeclared prefix",
+      "passed": true
+    },
+    {
+      "case": "packaged ARM request-driven tool guard and JSON composition work without mask ENV",
+      "passed": true
+    },
+    {
+      "case": "packaged ARM Responses namespace guard and literal grammar dots work without mask ENV",
+      "passed": true
+    },
+    {
+      "case": "engine signature and every package file verified",
+      "passed": true
+    },
+    {
+      "case": "Control and engine share the exact source commit",
+      "passed": true
+    },
+    {
+      "case": "fork release version is visible",
+      "passed": true
+    },
+    {
+      "case": "portable Metal binary loads outside build tree",
+      "passed": true
+    },
+    {
+      "case": "runtime kernels, vocabulary and picture reader included",
+      "passed": true
+    },
+    {
+      "case": "prefix with spaces works without compiler or system Python",
+      "passed": true
+    }
+  ],
+  "model_execution": "Not run; installer verification starts no models or LLM servers",
+  "scope": "signed loopback fixture containing the exact release archives",
+  "source_and_build_directories_unavailable_during_check": true
+}

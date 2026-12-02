@@ -1,0 +1,1 @@
+macos-arm64 0.1.72.1 https://raw.githubusercontent.com/tuhochi/Strata/v0.2.24-p1/releases/v0.2.24-p1/control/strata-control-0.1.72.1-macos-arm64.tar.gz 293d9a96d2c649074b8ab9553016b318eec57edcbf89ff83d50038f0ec426385 45832928
