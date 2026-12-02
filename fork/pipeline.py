@@ -79,6 +79,11 @@ def maintenance_only(old, new):
     return bool(changed) and changed <= MAINTENANCE_ONLY
 
 
+def pool_stall(node):
+    detail = ET.tostring(node, encoding='unicode').lower()
+    return 'timeout' in detail or 'strata: the cpu expert pool stalled' in detail
+
+
 def github(repo, endpoint):
     # Fresh reads; some anonymous proxies otherwise cache an old releases/latest response.
     separator = '&' if '?' in endpoint else '?'
@@ -105,7 +110,7 @@ class Pipeline:
     def save(self):
         write_json(self.state_path, self.state)
 
-    def command(self, name, args, cwd=ROOT, env=None, timeout=7200):
+    def command(self, name, args, cwd=ROOT, env=None, timeout=7200, reuse_diagnostic=False):
         log = self.work / (name + '.log')
         receipt_path = self.work / (name + '.receipt.json')
         identity = cache_key(self.state.get('active_fingerprint'), args, cwd, env or self.env)
@@ -125,12 +130,13 @@ class Pipeline:
                     if previous.get('cache_key') == old_key or legacy:
                         compatible = evidence['source_commit']
                         break
-            if ((previous.get('cache_key') == identity or compatible) and previous['returncode'] == 0
+            accepted = previous['returncode'] == 0 or (reuse_diagnostic and previous['returncode'] in [1, 8])
+            if ((previous.get('cache_key') == identity or compatible) and accepted
                     and previous['log_sha256'] == hashlib.sha256(log.read_bytes()).hexdigest()):
                 if compatible:
                     previous['tested_source_commit'] = compatible
                     previous['reuse_basis'] = 'Only maintenance orchestration files changed; runtime/test inputs are identical in Git.'
-                print(f'[{name}] reusing successful exact-input result', flush=True)
+                print(f'[{name}] reusing recorded exact-input result (exit {previous["returncode"]})', flush=True)
                 return previous
         print(f'[{name}] running; log: {log}', flush=True)
         started = time.monotonic()
@@ -378,7 +384,7 @@ class Pipeline:
             '-DCMAKE_BUILD_TYPE=Release', '-DSTRATA_BUILD_TESTS=ON', '-DGGML_NATIVE=OFF'])
         self.checked('cpu-build', ['cmake', '--build', build, '--parallel', '6'])
         result = self.command('cpu-tests', ['ctest', '--test-dir', build, '--output-on-failure',
-            '--parallel', '4', '--output-junit', self.work / 'cpu.xml'], timeout=1800)
+            '--parallel', '4', '--output-junit', self.work / 'cpu.xml'], timeout=1800, reuse_diagnostic=True)
         result['counts'] = junit_counts(self.work / 'cpu.xml')
         if result['returncode']:
             # Never carry forward an old release's exceptions. Reproduce on THIS upstream.
@@ -393,7 +399,7 @@ class Pipeline:
             self.checked('baseline-build', ['cmake', '--build', base_build, '--target', *failed, '--parallel', '6'])
             base_result = self.command('baseline-tests', ['ctest', '--test-dir', base_build, '-R',
                 '^(' + '|'.join(map(re.escape, failed)) + ')$', '--output-on-failure', '--parallel', '2',
-                '--output-junit', self.work / 'baseline.xml'], timeout=900)
+                '--output-junit', self.work / 'baseline.xml'], timeout=900, reuse_diagnostic=True)
             def failures(path):
                 return {n.attrib['name']: re.findall(r'^FAIL .*$', n.findtext('system-out', ''), re.M)
                         for n in ET.parse(path).iter('testcase') if n.find('failure') is not None}
@@ -411,8 +417,7 @@ class Pipeline:
                         raise RuntimeError('CPU pool sources differ from upstream')
                     for path in [self.work / 'cpu.xml', self.work / 'baseline.xml']:
                         node = next(n for n in ET.parse(path).iter('testcase') if n.attrib['name'] == name)
-                        detail = ET.tostring(node, encoding='unicode').lower()
-                        if 'timeout' not in detail and 'cpu expert pool stalled:' not in detail:
+                        if not pool_stall(node):
                             raise RuntimeError('Pool failure is not a reproduced pool stall')
                 elif not fork_failures[name]:
                     raise RuntimeError('Missing exact quantization failure evidence')

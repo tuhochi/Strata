@@ -101,6 +101,23 @@ class EvidenceAndPublication(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     obj.checked('failure', [sys.executable, '-c', 'raise SystemExit(4)'])
 
+    def test_cpu_diagnostic_keeps_failure_status_when_reusing_identical_input(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            obj = self.pipeline(pathlib.Path(tmp))
+            args = [sys.executable, '-c', 'raise SystemExit(8)']
+            obj.command('cpu-tests', args)
+            with patch.object(pipeline.subprocess, 'run', side_effect=AssertionError('must reuse')):
+                result = obj.command('cpu-tests', args, reuse_diagnostic=True)
+            self.assertEqual(result['returncode'], 8)
+
+    def test_pool_diagnostic_accepts_both_upstream_stall_messages_but_not_other_crashes(self):
+        for text in ['strata: the CPU expert pool stalled: 1 of 2 jobs done',
+                     'strata: the CPU expert pool stalled after a phase (1 of 2 workers parked)', 'Timeout']:
+            node = pipeline.ET.fromstring('<testcase><system-out/></testcase>')
+            node.find('system-out').text = text
+            self.assertTrue(pipeline.pool_stall(node))
+        self.assertFalse(pipeline.pool_stall(pipeline.ET.fromstring('<testcase><failure message="segfault"/></testcase>')))
+
     def test_maintenance_correction_reuses_runtime_evidence_with_original_commit(self):
         with tempfile.TemporaryDirectory() as tmp:
             obj = self.pipeline(pathlib.Path(tmp))

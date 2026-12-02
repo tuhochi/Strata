@@ -56,7 +56,10 @@ die übrigen Prüfungen verwenden `/tmp`. CMake und Ninja kommen aus dieser Umge
 Die Tests sind unabhängig von der Veröffentlichung ausführbar. Ein passender
 Quellcommit und die Wartungsumgebung bilden den Schlüssel für gespeicherte
 Prüfergebnisse. Erfolgreiche Einzelschritte werden nur bei identischen Eingaben
-und unverändertem Protokoll wiederverwendet; fehlgeschlagene Prüfungen laufen erneut.
+und unverändertem Protokoll wiederverwendet; fehlgeschlagene Abnahmeprüfungen laufen erneut.
+CPU-Diagnosen dürfen bei identischen Eingaben auch ihren fehlgeschlagenen Messwert
+wiederverwenden. Der Abgleich mit dem aktuellen Original und die Prüfung auf neue
+Fehler laufen dabei immer erneut; ein Fehler wird dadurch nicht zum bestandenen Test.
 Eine Quellkorrektur entwertet die vorherigen Test- und Build-Nachweise.
 Eine enge Ausnahme gilt für reine Änderungen an den Wartungsskripten und ihrer
 Dokumentation: Identische Laufzeit- und Testeingaben werden per Git-Vergleich belegt,
