@@ -28,7 +28,8 @@ venv/pip, Git mit Push-Zugriff auf den Fork, Node/npm, CMake/Ninja, ein C++-Comp
 rsync, SSH zum Apple-Silicon-Builder und der bereits eingerichtete Signierschlüssel.
 Das Bash-Skript richtet unter `~/.cache/strata-fork/maintenance-venv` eine isolierte
 Python-Umgebung ein. `STRATA_FORK_PYTHON` kann eine vorhandene Umgebung auswählen.
-Tests verwenden `/tmp` und die CMake-/Ninja-Programme dieser Umgebung.
+Der Python-Hauptlauf verwendet einen eigenen temporären Ordner außerhalb von Git;
+die übrigen Prüfungen verwenden `/tmp`. CMake und Ninja kommen aus dieser Umgebung.
 
 ## Ablauf
 
@@ -38,10 +39,11 @@ Tests verwenden `/tmp` und die CMake-/Ninja-Programme dieser Umgebung.
 2. Versionsmetadaten, README und exportierten Fork-Patch erneuern und einzeln stagen.
    Den geprüften Quellstand committen.
 3. Unabhängige Python-, Server-, Host- und Fork-Tests parallel ausführen. Die
-   TUI-Walk-Tests laufen nach dem Python-Hauptlauf. Danach CPU bauen und testen.
+   TUI-Walk-Tests laufen nach dem Python-Hauptlauf. CPU-Bau und Tests laufen parallel.
    Bekannte CPU-Fehler werden erneut am aktuellen unveränderten Upstream geprüft;
    neue oder abweichende Fehler blockieren die Veröffentlichung.
-4. Metal-Engine, Bildleser und Terminal auf dem Builder aus dem exakten Commit bauen.
+4. Gleichzeitig Metal-Engine, Bildleser und Terminal auf dem Builder aus einem
+   isolierten Checkout desselben exakten Commits bauen. Signieren erst nach den Tests.
 5. Pakete lokal signieren. Auf dem Builder in einem frischen Pfad mit Leerzeichen
    installieren und prüfen; Quell- und Build-Verzeichnisse sind dabei vorübergehend
    ausgeblendet und werden auch bei einem Prüffehler wiederhergestellt.
@@ -56,6 +58,21 @@ Quellcommit und die Wartungsumgebung bilden den Schlüssel für gespeicherte
 Prüfergebnisse. Erfolgreiche Einzelschritte werden nur bei identischen Eingaben
 und unverändertem Protokoll wiederverwendet; fehlgeschlagene Prüfungen laufen erneut.
 Eine Quellkorrektur entwertet die vorherigen Test- und Build-Nachweise.
+Eine enge Ausnahme gilt für reine Änderungen an den Wartungsskripten und ihrer
+Dokumentation: Identische Laufzeit- und Testeingaben werden per Git-Vergleich belegt,
+deren Ergebnisse mit dem tatsächlich getesteten Vorgängercommit ausgewiesen und
+nur die betroffenen Wartungstests neu ausgeführt. Die Pakete werden neu gebaut.
+Bei den beiden ausdrücklich erfassten Hy4-Testdateien kann nach einer reinen
+Fixture-Korrektur der vollständige diagnostische Erstlauf erhalten bleiben.
+Alle ursprünglich fehlgeschlagenen Module und beide geänderten Module werden
+erneut geprüft. Der Bericht weist Erstlauf und Nachprüfung getrennt aus; er
+behauptet keinen zweiten vollständigen Lauf. Änderungen am Laufzeitcode verlangen
+immer einen neuen vollständigen Lauf.
+
+Der Desktop-Browsertest gehört zur Diagnose; die Desktop-App wird hier nicht
+ausgeliefert. Sein bekannter `Page.navigate`-Timeout kann nur eingeordnet werden,
+wenn genau dieser einzelne Fehler am aktuellen Original reproduziert wurde und
+die Browserdateien bytegleich sind. Er bleibt im Bericht ein Fehler, kein bestandener Test.
 
 ## Fehler beheben und wiederaufnehmen
 

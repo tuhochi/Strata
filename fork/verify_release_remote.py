@@ -3,11 +3,15 @@
 import argparse
 import json
 import pathlib
+import signal
 
 from verify_installation import verify
 
 
 def main():
+    def interrupted(signum, frame):
+        raise SystemExit('Installer verification interrupted; restoring source/build trees')
+    signal.signal(signal.SIGTERM, interrupted)
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--root', type=pathlib.Path, required=True)
     p.add_argument('--source', required=True)

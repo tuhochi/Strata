@@ -12,6 +12,7 @@ import shlex
 import subprocess
 import sys
 import tarfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -20,6 +21,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PYTHON = sys.executable
+BASELINE_LOCK = threading.Lock()
 
 
 def run(args, cwd=ROOT, env=None):
@@ -55,6 +57,18 @@ def junit_counts(path):
             for name in ['tests', 'failures', 'errors', 'skipped']}
 
 
+MAINTENANCE_ONLY = {'fork/pipeline.py', 'fork/update-release.sh', 'fork/verify_release_remote.py',
+                    'fork/AUTOMATION.md', 'fork/PORTING.md', 'fork/test_pipeline.py'}
+TEST_FIXTURES = {'terminal/tests/terminal/test_launch_hy4_flash.py',
+                 'terminal/tests/terminal/test_launch_hy4_stop.py'}
+PATCH_EXPORT = {'fork/refresh-patch.py', 'fork/patches/manifest.json', 'fork/patches/tool-constraints.patch'}
+
+
+def maintenance_only(old, new):
+    changed = set(git('diff', '--name-only', old, new).splitlines())
+    return bool(changed) and changed <= MAINTENANCE_ONLY
+
+
 def github(repo, endpoint):
     # Fresh reads; some anonymous proxies otherwise cache an old releases/latest response.
     separator = '&' if '?' in endpoint else '?'
@@ -88,8 +102,23 @@ class Pipeline:
             list(map(str, args)), str(cwd), sorted((env or self.env).items())]).encode()).hexdigest()
         if self.state.get('active_fingerprint') and receipt_path.exists() and log.exists():
             previous = json.loads(receipt_path.read_text())
-            if (previous.get('cache_key') == cache_key and previous['returncode'] == 0
+            compatible = None
+            if name in {'strict-constraints', 'constraints-compatibility', 'main', 'tui-walk',
+                        'server', 'cpu-configure', 'cpu-build', 'cpu-tests', 'baseline-configure',
+                        'baseline-build', 'baseline-tests'}:
+                for evidence in self.state.get('compatible_evidence', []):
+                    if name in {'main', 'tui-walk'} and not set(evidence.get('changed_files', [])) <= MAINTENANCE_ONLY:
+                        continue
+                    old_key = hashlib.sha256(json.dumps([evidence['fingerprint'], list(map(str, args)),
+                        str(cwd), sorted((env or self.env).items())]).encode()).hexdigest()
+                    if previous.get('cache_key') == old_key:
+                        compatible = evidence['source_commit']
+                        break
+            if ((previous.get('cache_key') == cache_key or compatible) and previous['returncode'] == 0
                     and previous['log_sha256'] == hashlib.sha256(log.read_bytes()).hexdigest()):
+                if compatible:
+                    previous['tested_source_commit'] = compatible
+                    previous['reuse_basis'] = 'Only maintenance orchestration files changed; runtime/test inputs are identical in Git.'
                 print(f'[{name}] reusing successful exact-input result', flush=True)
                 return previous
         print(f'[{name}] running; log: {log}', flush=True)
@@ -102,6 +131,7 @@ class Pipeline:
             except subprocess.TimeoutExpired:
                 code = 124
         receipt = {'command': list(map(str, args)), 'cwd': str(cwd), 'returncode': code,
+                   'tested_source_commit': self.state.get('source_commit'),
                    'seconds': round(time.monotonic() - started, 2),
                    'log': str(log), 'log_sha256': hashlib.sha256(log.read_bytes()).hexdigest()}
         receipt['cache_key'] = cache_key
@@ -126,9 +156,16 @@ class Pipeline:
                 if git('status', '--porcelain'):
                     raise SystemExit('Commit the reviewed source correction before resuming')
                 subprocess.run(['git', 'merge-base', '--is-ancestor', source, 'HEAD'], cwd=ROOT, check=True)
-                self.state = {'source_commit': git('rev-parse', 'HEAD')}
+                new = git('rev-parse', 'HEAD')
+                compatible = []
+                changed = set(git('diff', '--name-only', source, new).splitlines())
+                if changed <= MAINTENANCE_ONLY | TEST_FIXTURES | PATCH_EXPORT and self.state.get('active_fingerprint'):
+                    compatible = [*self.state.get('compatible_evidence', []),
+                        {'source_commit': source, 'fingerprint': self.state['active_fingerprint'],
+                         'changed_files': sorted(changed)}]
+                self.state = {'source_commit': new, 'compatible_evidence': compatible}
                 self.save()
-                print('Source correction committed; invalidated all previous test/build evidence', flush=True)
+                print('Correction committed; reusing only proven identical runtime/test inputs, rebuilding packages', flush=True)
             return
         meta = json.loads((ROOT / 'fork/release.json').read_text())
         if meta['release'] == self.label and git('status', '--porcelain') and not self.args.resume:
@@ -152,6 +189,12 @@ class Pipeline:
         self.save()
 
     def validate(self):
+        if self.state.get('dependencies_for_source') != self.state['source_commit']:
+            self.checked('python-dependencies', [PYTHON, '-m', 'pip', 'install', '--disable-pip-version-check',
+                '-r', ROOT / 'terminal/requirements.txt', '-r', ROOT / 'terminal/requirements-dev.txt',
+                '-r', ROOT / 'terminal/requirements-build.txt', 'jsonschema>=4.23,<5'])
+            self.state['dependencies_for_source'] = self.state['source_commit']
+            self.save()
         digest = fingerprint()
         if self.state.get('validated_fingerprint') == digest:
             print('Reusing successful validation for the exact source and environment', flush=True)
@@ -167,18 +210,18 @@ class Pipeline:
                 'serve.test_tool_name_constraint', 'serve.test_constrain'], cwd=terminal, env=strict_env)
             results['constraints_compatibility'] = self.checked('constraints-compatibility', [PYTHON, '-m', 'unittest',
                 'serve.test_constrain', 'serve.test_structured', 'serve.test_tool_name_constraint'], cwd=terminal)
-            main_xml = self.work / 'main.xml'
-            results['main_python'] = self.checked('main', [PYTHON, '-m', 'pytest', 'tests',
-                *sorted(str(p.relative_to(terminal)) for p in (terminal / 'tools').glob('test_*.py')),
-                '--ignore=tests/terminal/test_launch_tui_walk.py', '--junitxml=' + str(main_xml), '-q'], cwd=terminal)
-            results['main_python']['counts'] = junit_counts(main_xml)
+            results['main_python'] = self.main_python()
             results['tui_walk'] = self.checked('tui-walk', [PYTHON, '-m', 'pytest',
                 'tests/terminal/test_launch_tui_walk.py', '-q', '--junitxml=' + str(self.work / 'walk.xml')], cwd=terminal)
             results['tui_walk']['counts'] = junit_counts(self.work / 'walk.xml')
             return results
         def host():
             self.checked('npm-install', ['npm', 'ci', '--ignore-scripts'], cwd=ROOT / 'app/host')
-            return {'host': self.checked('host', ['npm', 'test'], cwd=ROOT / 'app/host')}
+            host_env = {**self.env, 'TEMP': '/tmp', 'TMP': '/tmp'}
+            result = self.command('host', ['npm', 'test'], cwd=ROOT / 'app/host', env=host_env)
+            if result['returncode']:
+                result = self.host_baseline(result, host_env)
+            return {'host': result}
         def server():
             return {'server': self.checked('server', [PYTHON, '-m', 'unittest', 'discover',
                 '-s', 'serve', '-p', 'test_*.py'], cwd=terminal)}
@@ -186,10 +229,12 @@ class Pipeline:
             return {'fork_tools': self.checked('fork-tools', [PYTHON, '-m', 'pytest',
                 *sorted(str(p.relative_to(ROOT)) for p in (ROOT / 'fork').glob('test*.py')), '-q',
                 '--junitxml=' + str(self.work / 'fork.xml')])}
+        def cpu():
+            return {'cpu': self.cpu()}
         results, errors = {}, []
         # Independent test groups only. No parallel git worktree mutation.
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
-            futures = [executor.submit(fn) for fn in [python_suites, host, server, fork]]
+            futures = [executor.submit(fn) for fn in [python_suites, host, server, fork, cpu]]
             for future in concurrent.futures.as_completed(futures):
                 try:
                     results.update(future.result())
@@ -198,13 +243,16 @@ class Pipeline:
         write_json(self.work / 'software-results.json', {'results': results, 'errors': errors})
         if errors:
             raise RuntimeError('\n'.join(errors))
-        results['cpu'] = self.cpu()
         self.checked('json-audit', [PYTHON, ROOT / 'fork/audit_json_patch.py', '--out', self.work / 'json-audit.json'])
         if digest != fingerprint():
             raise RuntimeError('Source or environment changed during validation')
         report = {'source_commit': self.state['source_commit'], 'fingerprint': digest,
                   'target': json.loads((ROOT / 'fork/release.json').read_text()),
-                  'environment': {'platform': platform.platform(), 'python': sys.version},
+                  'environment': {'platform': platform.platform(), 'python': sys.version,
+                                  'temporary_directory': '/tmp',
+                                  'main_temporary_directory': str(self.work / 'test-tmp'),
+                                  'node': subprocess.check_output(['node', '--version'], text=True).strip(),
+                                  'compiler': subprocess.check_output(['c++', '--version'], text=True).splitlines()[0]},
                   'tests': results, 'not_run': ['Real-model inference and speed benchmarks',
                   'CUDA/HIP/SYCL hardware builds', 'Windows CI'],
                   'limitations': ['JSON masking does not guarantee every JSON Schema keyword, including uniqueItems.',
@@ -212,6 +260,92 @@ class Pipeline:
         write_json(self.work / 'REGRESSION-VALIDATION.json', report)
         self.state['validated_fingerprint'] = digest
         self.save()
+
+    def main_python(self):
+        terminal = ROOT / 'terminal'
+        main_xml = self.work / 'main.xml'
+        main_env = {**self.env, 'TMPDIR': str(self.work / 'test-tmp')}
+        pathlib.Path(main_env['TMPDIR']).mkdir(exist_ok=True)
+        if any((p / '.git').exists() for p in [pathlib.Path(main_env['TMPDIR']), *pathlib.Path(main_env['TMPDIR']).parents]):
+            raise RuntimeError('Test temporary directory must be outside every Git marker')
+        # A reviewed fixture-only correction may reuse the completed full diagnostic run.
+        # Every originally failed module AND every changed fixture module is rerun. Runtime
+        # code changes always require a new full run, and the original failures stay visible.
+        old_path = self.work / 'main.receipt.json'
+        if old_path.exists() and main_xml.exists():
+            old = json.loads(old_path.read_text())
+            for evidence in self.state.get('compatible_evidence', []):
+                changed = set(evidence.get('changed_files', []))
+                if (old['returncode'] != 1 or not changed or
+                        not changed <= MAINTENANCE_ONLY | TEST_FIXTURES | PATCH_EXPORT):
+                    continue
+                expected = hashlib.sha256(json.dumps([evidence['fingerprint'], old['command'], old['cwd'],
+                                                     sorted(self.env.items())]).encode()).hexdigest()
+                if (old['cache_key'] != expected or old['log_sha256'] !=
+                        hashlib.sha256(pathlib.Path(old['log']).read_bytes()).hexdigest()):
+                    continue
+                nodes = [n for n in ET.parse(main_xml).iter('testcase')
+                         if n.find('failure') is not None or n.find('error') is not None]
+                if not nodes:
+                    continue
+                modules = {name.removeprefix('terminal/') for name in changed & TEST_FIXTURES}
+                for node in nodes:
+                    parts = node.attrib.get('classname', '').split('.')
+                    candidates = [pathlib.Path(*parts[:i]).with_suffix('.py') for i in range(len(parts), 0, -1)]
+                    module = next((p for p in candidates if (terminal / p).is_file() and p.name.startswith('test_')), None)
+                    if module is None:
+                        raise RuntimeError('Cannot map failed JUnit node to a module; run the full suite')
+                    modules.add(str(module))
+                corrected = self.checked('main-corrected-modules', [PYTHON, '-m', 'pytest', *sorted(modules),
+                    '-q', '--junitxml=' + str(self.work / 'corrected.xml')], cwd=terminal, env=main_env)
+                corrected['counts'] = junit_counts(self.work / 'corrected.xml')
+                old['tested_source_commit'] = evidence['source_commit']
+                old['counts'] = junit_counts(main_xml)
+                return {'initial_full_run': old, 'affected_modules_after_correction': corrected,
+                        'rerun_modules': sorted(modules), 'all_original_failures_rechecked': True,
+                        'full_suite_repeated_after_correction': False,
+                        'basis': 'Only reviewed test fixtures, patch export and maintenance changed; runtime code is identical in Git.'}
+        result = self.checked('main', [PYTHON, '-m', 'pytest', 'tests',
+            *sorted(str(p.relative_to(terminal)) for p in (terminal / 'tools').glob('test_*.py')),
+            '--ignore=tests/terminal/test_launch_tui_walk.py', '--junitxml=' + str(main_xml), '-q'], cwd=terminal, env=main_env)
+        result['counts'] = junit_counts(main_xml)
+        return result
+
+    def upstream_tree(self):
+        upstream = self.work / 'upstream'
+        commit = json.loads((ROOT / 'fork/release.json').read_text())['upstream_commit']
+        with BASELINE_LOCK:
+            if not upstream.exists():
+                run(['git', 'worktree', 'add', '--detach', upstream, commit])
+            elif subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=upstream, text=True).strip() != commit:
+                raise RuntimeError('Baseline checkout does not match current upstream')
+        return upstream
+
+    def host_baseline(self, result, env):
+        # The desktop app is not shipped in these CLI/Metal packages. A single known
+        # browser-environment failure may be reported only after same-upstream reproduction.
+        text = pathlib.Path(result['log']).read_text()
+        parts = text.split('failing tests:')
+        known = 'headless CDP visual browser opens staged HTML, snapshots @eN refs, glides cursor, clicks, and audits contrast/overflow'
+        if (len(parts) != 2 or not re.search(r'\bfail 1\b', text)
+                or known not in parts[1] or 'Browser action timed out (Page.navigate).' not in parts[1]):
+            raise RuntimeError('New host failures: ' + result['log'])
+        upstream = self.upstream_tree()
+        for name in ['app/host/server/visual-browser.mjs', 'app/host/server/agent/browser-probe.mjs',
+                     'app/host/tests/visual-browser.test.mjs']:
+            if (ROOT / name).read_bytes() != (upstream / name).read_bytes():
+                raise RuntimeError('Browser code differs from upstream; cannot accept baseline exception')
+        self.checked('baseline-npm-install', ['npm', 'ci', '--ignore-scripts'], cwd=upstream / 'app/host', env=env)
+        baseline = self.command('baseline-visual-browser', ['node', '--test', 'tests/visual-browser.test.mjs'],
+                                cwd=upstream / 'app/host', env=env, timeout=120)
+        baseline_text = pathlib.Path(baseline['log']).read_text()
+        if (baseline['returncode'] != 1 or 'Browser action timed out (Page.navigate).' not in baseline_text
+                or not re.search(r'\bfail 1\b', baseline_text)):
+            raise RuntimeError('Host failure not reproduced on current upstream')
+        result['upstream_comparison'] = baseline
+        result['baseline_reproduced_failure'] = known
+        result['scope'] = 'Desktop browser diagnostic; the desktop app is not part of this CLI/Metal release'
+        return result
 
     def cpu(self):
         build = self.work / 'cpu'
@@ -227,10 +361,7 @@ class Pipeline:
                       if n.find('failure') is not None]
             if not failed or set(failed) - {'pool_tasks_test', 'quant_parity'}:
                 raise RuntimeError('New CPU failures: ' + ', '.join(failed))
-            baseline = self.work / 'upstream'
-            if not baseline.exists():
-                meta = json.loads((ROOT / 'fork/release.json').read_text())
-                run(['git', 'worktree', 'add', '--detach', baseline, meta['upstream_commit']])
+            baseline = self.upstream_tree()
             base_build = self.work / 'upstream-cpu'
             self.checked('baseline-configure', ['cmake', '-S', baseline / 'engine', '-B', base_build,
                 '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release', '-DSTRATA_BUILD_TESTS=ON', '-DGGML_NATIVE=OFF'])
@@ -248,10 +379,16 @@ class Pipeline:
             # Match timeouts separately, not merely two empty error lists.
             for name in failed:
                 if name == 'pool_tasks_test':
+                    kernel_path = 'engine/src/kernels/cpu'
+                    if git('diff', '--name-only',
+                           json.loads((ROOT / 'fork/release.json').read_text())['upstream_commit'],
+                           '--', kernel_path):
+                        raise RuntimeError('CPU pool sources differ from upstream')
                     for path in [self.work / 'cpu.xml', self.work / 'baseline.xml']:
                         node = next(n for n in ET.parse(path).iter('testcase') if n.attrib['name'] == name)
-                        if 'timeout' not in ET.tostring(node, encoding='unicode').lower():
-                            raise RuntimeError('Pool failure is not the known timeout')
+                        detail = ET.tostring(node, encoding='unicode').lower()
+                        if 'timeout' not in detail and 'cpu expert pool stalled:' not in detail:
+                            raise RuntimeError('Pool failure is not a reproduced pool stall')
                 elif not fork_failures[name]:
                     raise RuntimeError('Missing exact quantization failure evidence')
             result['upstream_comparison'] = base_result
@@ -267,8 +404,25 @@ class Pipeline:
                            for path in allowed) for name in changed):
                 raise RuntimeError('Source changed after validated build')
             return
-        self.validate()
-        self.checked('build-macos', [PYTHON, ROOT / 'fork/release.py', 'build', '--builder', self.args.builder])
+        # Build the same immutable commit in an isolated worktree while tests run.
+        # The package may finish first, but signing remains gated by complete validation.
+        fingerprint()
+        snapshot = self.work / 'build-source' / self.state['source_commit']
+        if not snapshot.exists():
+            snapshot.parent.mkdir(parents=True, exist_ok=True)
+            run(['git', 'worktree', 'add', '--detach', snapshot, self.state['source_commit']])
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+            validation = executor.submit(self.validate)
+            build = executor.submit(self.checked, 'build-macos',
+                [PYTHON, snapshot / 'fork/release.py', 'build', '--builder', self.args.builder])
+            errors = []
+            for future in concurrent.futures.as_completed([validation, build]):
+                try:
+                    future.result()
+                except Exception as error:
+                    errors.append(str(error))
+            if errors:
+                raise RuntimeError('\n'.join(errors))
         self.state['built'] = True
         self.save()
 
@@ -296,6 +450,8 @@ class Pipeline:
             f'Installation: `sh install-fork.sh --version {self.label}` nach Download von '
             '`install-fork.sh` aus diesem Release.\n\n'
             'Die vollständigen Prüfergebnisse stehen in REGRESSION-VALIDATION.json. '
+            'Dort dokumentierte CPU- oder Desktop-Diagnosefehler werden nur nach erneutem '
+            'Vergleich mit der aktuellen unveränderten Upstream-Version eingeordnet; sie zählen nicht als bestanden. '
             'INSTALLATION-VALIDATION.json prüft die signierten Pakete mit ausgeblendeten Quell- und '
             'Build-Verzeichnissen, ohne Modelle oder LLM-Server zu starten. '
             'Es wurden keine neuen Inferenz- oder Geschwindigkeitsmessungen durchgeführt. '
@@ -390,6 +546,11 @@ class Pipeline:
         actual = {a['name']: a['size'] for a in release['assets']}
         if expected != actual:
             raise RuntimeError('Release asset names or sizes differ from verified packages')
+        for asset in release['assets']:
+            if asset.get('digest'):
+                paths = [p for p in local.rglob(asset['name']) if p.is_file()]
+                if len(paths) != 1 or asset['digest'] != 'sha256:' + hashlib.sha256(paths[0].read_bytes()).hexdigest():
+                    raise RuntimeError('Published asset checksum differs: ' + asset['name'])
         run(['git', 'push', 'origin', 'HEAD:' + meta['distribution_branch'], 'HEAD:fork/' + self.label])
         self.wait_release(repo, commit, latest=True)
         self.state['published'] = True

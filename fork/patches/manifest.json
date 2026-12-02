@@ -14,6 +14,8 @@
     }
   ],
   "paths": [
+    "terminal/tests/terminal/test_launch_hy4_flash.py",
+    "terminal/tests/terminal/test_launch_hy4_stop.py",
     "terminal/tests/terminal/test_connections.py",
     "terminal/tests/terminal/test_drafting_tuned.py",
     ".github/workflows/terminal-minimal-server.yml",
@@ -54,5 +56,5 @@
     "engine/metal/CMakeLists.txt",
     "docs/CAPABILITIES.md"
   ],
-  "sha256": "3925c822d97ecbdbe1f2e672865032d70a54d6edc73940ad37f0b74906392910"
+  "sha256": "5d6ea5e07dba78d847091117ce635b3fde7aaea02f976d0e8185c6697a63efe4"
 }

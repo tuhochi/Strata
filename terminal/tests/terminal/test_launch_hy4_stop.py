@@ -38,8 +38,9 @@ def test_an_unnamed_hy4_gguf_launch_is_named_hy4_flash(gguf):
     assert S.unnamed_hy4_gguf_name(S.LaunchSettings(family="hy4-flash", model_path=str(gguf), custom_id="my-tune")) is None
 
 
-def test_a_flag_launch_of_a_hy4_gguf_without_a_name_plans_as_hy4_flash(gguf, tmp_path):
+def test_a_flag_launch_of_a_hy4_gguf_without_a_name_plans_as_hy4_flash(gguf, tmp_path, monkeypatch):
     """The command the release check ran: strata launch --family hy4-flash --model-path <file> (no --save-preset)."""
+    monkeypatch.setenv("STRATA_ENGINE_BACKEND", "cuda")  # match the synthetic NVIDIA catalog
     exe = tmp_path / "strata"
     exe.write_bytes(b"\0" * 32 + b"HY4_FLASH_EXPERT_HOST mode=" + b"\0" * 32)
     exe.chmod(0o755)

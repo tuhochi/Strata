@@ -3720,6 +3720,55 @@ index f1454bc3e..cdad684fa 100644
  
      def test_a_download_that_fails_the_safety_check_is_deleted_and_said(self):
          (self.host / drafting.TUNED_NAME).write_bytes(b"z" * len(TUNED_BYTES))
+diff --git a/terminal/tests/terminal/test_launch_hy4_flash.py b/terminal/tests/terminal/test_launch_hy4_flash.py
+index 0e50212cd..71159cc9d 100644
+--- a/terminal/tests/terminal/test_launch_hy4_flash.py
++++ b/terminal/tests/terminal/test_launch_hy4_flash.py
+@@ -174,7 +174,8 @@ def test_import_without_a_known_backend_says_nvidia_too(tmp_path, monkeypatch):
+     assert "hy4_flash_gguf_needs_nvidia" in models.plan_import(str(path))["issues"]
+ 
+ 
+-def test_local_runner_writes_real_config_and_plan_is_read_only():
++def test_local_runner_writes_real_config_and_plan_is_read_only(monkeypatch):
++    monkeypatch.setenv("STRATA_ENGINE_BACKEND", "cuda")  # match the synthetic NVIDIA catalog
+     with Home() as home:
+         cat = catalog()
+         assert cat.resolve("q4_k_m", "hy4-flash") == ("hy4-flash", "Q4_K_M")
+@@ -217,7 +218,8 @@ def test_local_runner_writes_real_config_and_plan_is_read_only():
+         assert "--engine-path" in S.flags_text(s)
+ 
+ 
+-def test_native_sq_and_local_gguf_route_to_their_own_engines():
++def test_native_sq_and_local_gguf_route_to_their_own_engines(monkeypatch):
++    monkeypatch.setenv("STRATA_ENGINE_BACKEND", "cuda")  # match the synthetic NVIDIA catalog
+     with Home() as home:
+         cat = catalog()
+         native = home.base / "Hy4-Flash-SQ-64.strata"
+@@ -452,7 +454,8 @@ def test_feature_detection_does_not_execute_engine(tmp_path):
+     assert hy4_flash.runtime_capabilities(str(tmp_path / "missing")) == set()
+ 
+ 
+-def test_runner_default_config_matches_plan_and_keeps_overrides():
++def test_runner_default_config_matches_plan_and_keeps_overrides(monkeypatch):
++    monkeypatch.setenv("STRATA_ENGINE_BACKEND", "cuda")  # match the synthetic NVIDIA catalog
+     with Home() as home:
+         cat = catalog()
+         model = home.base / "model.gguf"
+diff --git a/terminal/tests/terminal/test_launch_hy4_stop.py b/terminal/tests/terminal/test_launch_hy4_stop.py
+index 81bbfdf6f..fa5f53c27 100644
+--- a/terminal/tests/terminal/test_launch_hy4_stop.py
++++ b/terminal/tests/terminal/test_launch_hy4_stop.py
+@@ -38,8 +38,9 @@ def test_an_unnamed_hy4_gguf_launch_is_named_hy4_flash(gguf):
+     assert S.unnamed_hy4_gguf_name(S.LaunchSettings(family="hy4-flash", model_path=str(gguf), custom_id="my-tune")) is None
+ 
+ 
+-def test_a_flag_launch_of_a_hy4_gguf_without_a_name_plans_as_hy4_flash(gguf, tmp_path):
++def test_a_flag_launch_of_a_hy4_gguf_without_a_name_plans_as_hy4_flash(gguf, tmp_path, monkeypatch):
+     """The command the release check ran: strata launch --family hy4-flash --model-path <file> (no --save-preset)."""
++    monkeypatch.setenv("STRATA_ENGINE_BACKEND", "cuda")  # match the synthetic NVIDIA catalog
+     exe = tmp_path / "strata"
+     exe.write_bytes(b"\0" * 32 + b"HY4_FLASH_EXPERT_HOST mode=" + b"\0" * 32)
+     exe.chmod(0o755)
 diff --git a/terminal/tests/terminal/test_launch_tui.py b/terminal/tests/terminal/test_launch_tui.py
 index b07c37b15..3993cbb4a 100644
 --- a/terminal/tests/terminal/test_launch_tui.py

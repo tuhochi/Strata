@@ -101,6 +101,44 @@ class EvidenceAndPublication(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     obj.checked('failure', [sys.executable, '-c', 'raise SystemExit(4)'])
 
+    def test_maintenance_correction_reuses_runtime_evidence_with_original_commit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            obj = self.pipeline(pathlib.Path(tmp))
+            obj.state['source_commit'] = 'old-commit'
+            args = [sys.executable, '-c', 'print("measured runtime test")']
+            obj.command('server', args)
+            obj.state = {'source_commit': 'new-commit', 'active_fingerprint': 'new-fingerprint',
+                         'compatible_evidence': [{'source_commit': 'old-commit', 'fingerprint': 'source-and-env'}]}
+            with patch.object(pipeline.subprocess, 'run', side_effect=AssertionError('must reuse')):
+                result = obj.command('server', args)
+            self.assertEqual(result['tested_source_commit'], 'old-commit')
+            self.assertIn('runtime/test inputs are identical', result['reuse_basis'])
+
+    def test_runtime_changes_are_never_maintenance_only(self):
+        with patch.object(pipeline, 'git', return_value='fork/pipeline.py\nterminal/serve/server.py'):
+            self.assertFalse(pipeline.maintenance_only('old', 'new'))
+        with patch.object(pipeline, 'git', return_value='fork/pipeline.py\nfork/AUTOMATION.md'):
+            self.assertTrue(pipeline.maintenance_only('old', 'new'))
+
+    def test_fork_tests_are_repeated_after_maintenance_correction(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            obj = self.pipeline(pathlib.Path(tmp))
+            args = [sys.executable, '-c', 'print("fork tests")']
+            obj.command('fork-tools', args)
+            obj.state.update(active_fingerprint='new', compatible_evidence=[
+                {'source_commit': 'old', 'fingerprint': 'source-and-env'}])
+            with patch.object(pipeline.subprocess, 'run', wraps=subprocess.run) as called:
+                obj.command('fork-tools', args)
+            self.assertEqual(called.call_count, 1)
+
+    def test_new_host_failure_cannot_be_accepted_as_browser_baseline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            obj = self.pipeline(root)
+            path = root / 'host.log'; path.write_text('fail 2\nfailing tests:\nnew regression')
+            with self.assertRaisesRegex(RuntimeError, 'New host failures'):
+                obj.host_baseline({'log': str(path)}, {})
+
     def test_junit_reports_skips_and_failures_separately(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = pathlib.Path(tmp) / 'tests.xml'
@@ -115,6 +153,34 @@ class EvidenceAndPublication(unittest.TestCase):
             with patch.object(pipeline, 'github', return_value=failed):
                 with self.assertRaisesRegex(RuntimeError, 'workflow failed'):
                     obj.wait_release('owner/repo', 'abc')
+
+
+class InstallationRecovery(unittest.TestCase):
+    def test_failed_install_restores_hidden_source_and_build_trees(self):
+        sys.path.insert(0, str(pathlib.Path(__file__).parent))
+        try:
+            remote = load('verify_release_remote')
+        finally:
+            sys.path.pop(0)
+        with tempfile.TemporaryDirectory() as tmp:
+            home = pathlib.Path(tmp)
+            source = 'a' * 40
+            root = home / 'install-test'; root.mkdir()
+            (root / 'fixture-port.json').write_text('{"port":18162}')
+            paths = [home / 'builds/strata-fork' / kind / source for kind in ['sources', 'builds']]
+            for path in paths:
+                path.mkdir(parents=True)
+                (path / 'preserved').write_text('source or build')
+            def failing_verify(*args):
+                self.assertTrue(all(not path.exists() for path in paths))
+                raise RuntimeError('simulated installation failure')
+            with patch.object(sys, 'argv', ['verify', '--root', str(root), '--source', source]), \
+                    patch.object(remote.pathlib.Path, 'home', return_value=home), \
+                    patch.object(remote.signal, 'signal'), \
+                    patch.object(remote, 'verify', side_effect=failing_verify):
+                with self.assertRaisesRegex(RuntimeError, 'simulated'):
+                    remote.main()
+            self.assertTrue(all((path / 'preserved').read_text() == 'source or build' for path in paths))
 
 
 if __name__ == '__main__':

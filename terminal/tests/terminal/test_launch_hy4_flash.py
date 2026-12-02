@@ -174,7 +174,8 @@ def test_import_without_a_known_backend_says_nvidia_too(tmp_path, monkeypatch):
     assert "hy4_flash_gguf_needs_nvidia" in models.plan_import(str(path))["issues"]
 
 
-def test_local_runner_writes_real_config_and_plan_is_read_only():
+def test_local_runner_writes_real_config_and_plan_is_read_only(monkeypatch):
+    monkeypatch.setenv("STRATA_ENGINE_BACKEND", "cuda")  # match the synthetic NVIDIA catalog
     with Home() as home:
         cat = catalog()
         assert cat.resolve("q4_k_m", "hy4-flash") == ("hy4-flash", "Q4_K_M")
@@ -217,7 +218,8 @@ def test_local_runner_writes_real_config_and_plan_is_read_only():
         assert "--engine-path" in S.flags_text(s)
 
 
-def test_native_sq_and_local_gguf_route_to_their_own_engines():
+def test_native_sq_and_local_gguf_route_to_their_own_engines(monkeypatch):
+    monkeypatch.setenv("STRATA_ENGINE_BACKEND", "cuda")  # match the synthetic NVIDIA catalog
     with Home() as home:
         cat = catalog()
         native = home.base / "Hy4-Flash-SQ-64.strata"
@@ -452,7 +454,8 @@ def test_feature_detection_does_not_execute_engine(tmp_path):
     assert hy4_flash.runtime_capabilities(str(tmp_path / "missing")) == set()
 
 
-def test_runner_default_config_matches_plan_and_keeps_overrides():
+def test_runner_default_config_matches_plan_and_keeps_overrides(monkeypatch):
+    monkeypatch.setenv("STRATA_ENGINE_BACKEND", "cuda")  # match the synthetic NVIDIA catalog
     with Home() as home:
         cat = catalog()
         model = home.base / "model.gguf"
