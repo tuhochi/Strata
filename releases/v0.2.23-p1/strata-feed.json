@@ -1,0 +1,68 @@
+{
+ "channel": "stable",
+ "control": {
+  "packages": [
+   {
+    "entry": "strata.py",
+    "format": "tar.gz",
+    "installed_bytes": 148984300,
+    "platform": "macos-arm64",
+    "sha256": "d824a38a4f8a88e053f2c01e29ea43048cc306472bddf32da3176972abac3e15",
+    "size": 49074097,
+    "url": "https://raw.githubusercontent.com/tuhochi/Strata/v0.2.23-p1/releases/v0.2.23-p1/control/strata-control-0.1.70.1-macos-arm64.tar.gz"
+   }
+  ],
+  "version": "0.1.70.1"
+ },
+ "dsv41": {
+  "packages": [
+   {
+    "archs": [
+     "apple-gpu"
+    ],
+    "backend": "metal",
+    "build_id": "9dfbe1b3b9ff4b63f66f9bea69f00c884fc59b25",
+    "format": "tar.gz",
+    "installed_bytes": 4658686,
+    "manifest_sha256": "0d65a48a6a77c81590c0ebb3afaf16b44772f86cf8d21fe59a9589190cd996fe",
+    "min_driver": {},
+    "min_runtime": null,
+    "notes": "",
+    "platform": "macos-arm64",
+    "sha256": "8bdf164ac1e633ec929ff132d961e993467c4e6ec2728b98920c4f55cd9118bc",
+    "size": 1733735,
+    "url": "https://raw.githubusercontent.com/tuhochi/Strata/v0.2.13-p1/releases/v0.2.13-p1/dsv41/strata-dsv41-dsv41.tar.gz",
+    "variant": "",
+    "version": "0.1.59.1"
+   }
+  ]
+ },
+ "engine": {
+  "packages": [
+   {
+    "archs": [
+     "apple-gpu"
+    ],
+    "backend": "metal",
+    "build_id": "1e8a11a5b70a667aaa05918ecdf8c85c058b76dc",
+    "format": "tar.gz",
+    "installed_bytes": 6852894,
+    "manifest_sha256": "7f82e2a725c85c1a5a7c9400cde9b0e8da03342a61bf5820ecc5f9e9923bc09a",
+    "min_driver": {},
+    "min_runtime": null,
+    "notes": "",
+    "platform": "macos-arm64",
+    "sha256": "309ccd0a9f0061bdebfc6132abaf00273321ac5d598aa6fb27f05e11b0b616fb",
+    "size": 2686723,
+    "url": "https://raw.githubusercontent.com/tuhochi/Strata/v0.2.23-p1/releases/v0.2.23-p1/engine/strata-engine-engine.tar.gz",
+    "variant": "",
+    "version": "0.1.70.1"
+   }
+  ]
+ },
+ "expires_at": null,
+ "feed": "strata-updates",
+ "generated_at": "2026-12-02T08:37:01Z",
+ "schema_version": 1,
+ "sequence": 11
+}

@@ -1,7 +1,7 @@
 # Patched Apple Silicon builds
 
-> Entwicklungsstand: `v0.2.23-p1` ist als Quellstand vorbereitet; signierte Installationspakete sind noch nicht veröffentlicht.
-> Prüfergebnisse und verbleibende Schritte stehen im [Portierungsprotokoll](evaluation/v0.2.23-p1/STATUS.md).
+> `v0.2.23-p1`: Signierte Installationspakete und Prüfnachweise stehen im [Release](https://github.com/tuhochi/Strata/releases/tag/v0.2.23-p1).
+> Details zum Quellcode-Update stehen im [Portierungsprotokoll](evaluation/v0.2.23-p1/STATUS.md).
 
 Version `v0.2.23-p1` is based on upstream `v0.2.23` (commit
 `4560d03793482ef367294cfbd86a4df8d5679e72`), with engine `0.1.70.1-metal`.
@@ -19,8 +19,9 @@ token-mask engine. The installer keeps the accepted feed sequence in the
 fork's own component folder, so a Mac that already ran upstream Strata installs
 this fork instead of refusing its feed as a replayed one.
 
-The target release has no signed installation package yet. The local
-[porting report](evaluation/v0.2.23-p1/STATUS.md) records its checks separately.
+The signed release has its own [regression report](../releases/v0.2.23-p1/REGRESSION-VALIDATION.json) and
+[installation checks](../releases/v0.2.23-p1/INSTALLATION-VALIDATION.json). The
+[porting report](evaluation/v0.2.23-p1/STATUS.md) records the source checks separately.
 The previous release `v0.2.14-p2` has its own
 [regression validation](../releases/v0.2.14-p2/REGRESSION-VALIDATION.json) and
 [installation checks](../releases/v0.2.14-p2/INSTALLATION-VALIDATION.json); its

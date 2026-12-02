@@ -1,0 +1,74 @@
+{
+  "release": "v0.2.23-p1",
+  "source_commit": "1e8a11a5b70a667aaa05918ecdf8c85c058b76dc",
+  "provenance": {
+    "release": "v0.2.23-p1",
+    "upstream_release": "v0.2.23",
+    "upstream_commit": "4560d03793482ef367294cfbd86a4df8d5679e72",
+    "patch_revision": 1,
+    "component_version": "0.1.70.1",
+    "repository": "tuhochi/Strata",
+    "distribution_branch": "patched",
+    "minimum_macos": "15.0",
+    "llama_cpp_commit": "3cf03257f219afbe7334045ff7c6a06ac68c627d",
+    "metal_cpp_url": "https://developer.apple.com/metal/cpp/files/metal-cpp_26.zip",
+    "metal_cpp_sha256": "4df3c078b9aadcb516212e9cb03004cbc5ce9a3e9c068fa3144d021db585a3a4",
+    "upstream_patches": [
+      {
+        "pr": 3800,
+        "commit": "fc2c1ebb7fcc33465d7e2443165112339344b56d",
+        "author": "ncphri"
+      },
+      {
+        "pr": 4222,
+        "commit": "ed7f0d1eadbb79912af6aea82afad4e5ee8b443c",
+        "author": "ncphri"
+      }
+    ],
+    "source_commit": "1e8a11a5b70a667aaa05918ecdf8c85c058b76dc",
+    "builder": {
+      "platform": "macOS-26.6.2-arm64-arm-64bit",
+      "architecture": "arm64",
+      "sdk": "26.5",
+      "compiler": "Apple clang version 21.0.0 (clang-2100.1.1.101)"
+    }
+  },
+  "component_version": "0.1.70.1",
+  "feed_sequence": 11,
+  "engine": {
+    "version": "0.1.70.1",
+    "platform": "macos-arm64",
+    "backend": "metal",
+    "variant": "",
+    "archs": [
+      "apple-gpu"
+    ],
+    "min_driver": {},
+    "min_runtime": null,
+    "build_id": "1e8a11a5b70a667aaa05918ecdf8c85c058b76dc",
+    "format": "tar.gz",
+    "url": "https://raw.githubusercontent.com/tuhochi/Strata/v0.2.23-p1/releases/v0.2.23-p1/engine/strata-engine-engine.tar.gz",
+    "size": 2686723,
+    "sha256": "309ccd0a9f0061bdebfc6132abaf00273321ac5d598aa6fb27f05e11b0b616fb",
+    "manifest_sha256": "7f82e2a725c85c1a5a7c9400cde9b0e8da03342a61bf5820ecc5f9e9923bc09a",
+    "installed_bytes": 6852894,
+    "notes": ""
+  },
+  "control": {
+    "platform": "macos-arm64",
+    "format": "tar.gz",
+    "url": "https://raw.githubusercontent.com/tuhochi/Strata/v0.2.23-p1/releases/v0.2.23-p1/control/strata-control-0.1.70.1-macos-arm64.tar.gz",
+    "size": 49074097,
+    "sha256": "d824a38a4f8a88e053f2c01e29ea43048cc306472bddf32da3176972abac3e15",
+    "installed_bytes": 148984300,
+    "entry": "strata.py",
+    "version": "0.1.70.1"
+  },
+  "models": [
+    "Qwen3.8-Flash-Next"
+  ],
+  "unavailable_models": [
+    "Qwen3.6-35B-A3B"
+  ],
+  "scope": "Apple Silicon macOS 15+; Qwen3.8 uses the Metal engine. Qwen3.6 is not supported by this Mac build. Strata 0.2.14 retired DeepSeek V4.1: the feed carries the frozen 0.2.13-p1 entry for older Terminals and ships no DeepSeek engine of its own. No CUDA/HIP/SYCL runtime claim."
+}

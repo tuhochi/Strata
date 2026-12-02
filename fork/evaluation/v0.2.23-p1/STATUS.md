@@ -1,6 +1,6 @@
 # Lokales Fork-Update auf v0.2.23-p1
 
-Stand: 2026-12-02. Der lokale Port auf Upstream v0.2.23 (`4560d03793482ef367294cfbd86a4df8d5679e72`) ist abgeschlossen. Zielversion der Fork-Metal-Engine: **0.1.70.1-metal**. Der geprüfte Quellstand liegt auf `fork/v0.2.23-p1`. Die dokumentierten Tests wurden vor dem Merge-Commit ausgeführt. Dies ist keine signierte Paketveröffentlichung und kein Deployment.
+Stand: 2026-12-02. Der lokale Port auf Upstream v0.2.23 (`4560d03793482ef367294cfbd86a4df8d5679e72`) ist abgeschlossen. Zielversion der Fork-Metal-Engine: **0.1.70.1-metal**. Der geprüfte Quellstand liegt auf `fork/v0.2.23-p1`. Die dokumentierten Tests wurden vor dem Merge-Commit ausgeführt. Die signierten Pakete und die separat ausgeführte Installationsprüfung sind im [Release-Verzeichnis](../../../releases/v0.2.23-p1/) dokumentiert. Kein Deployment laufender LLM-Dienste.
 
 ## Erhaltene Funktionen
 
@@ -40,4 +40,4 @@ Die Testumgebung nutzt Python 3.13.12 sowie die gepinnten Laufzeit-, Entwickler-
 
 Bekannte Grenzen von llguidance, insbesondere `uniqueItems`, bleiben bestehen. Die optionale vollständige Schema-Nachprüfung im ausgelieferten Terminal wird durch diesen Port nicht automatisch zur Pflichtabhängigkeit. Die erfolgreichen Namensschutztests sind keine allgemeine JSON-Schema-Garantie.
 
-Nicht ausgeführt: Echtmodell-Abnahme der neuen Fork-Engine, CUDA/HIP/SYCL-Builds und Hardwaretests, Windows-CI, signierte Installationspakete, Veröffentlichung oder Umstellung laufender Dienste. Der Quellbranch enthält den geprüften Port. Eine signierte Paketveröffentlichung bleibt ein gesonderter Schritt; das laufende LLM-Profil bleibt unverändert.
+Die signierten Installationspakete aus Quellcommit `1e8a11a5b70a667aaa05918ecdf8c85c058b76dc` bestehen alle 13 gesonderten Installationsprüfungen. Nicht ausgeführt: Echtmodell-Abnahme der neuen Fork-Engine, CUDA/HIP/SYCL-Builds und Hardwaretests, Windows-CI oder Umstellung laufender LLM-Dienste. Das laufende LLM-Profil bleibt unverändert.
