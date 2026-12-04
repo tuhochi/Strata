@@ -1,0 +1,98 @@
+{
+  "scope": "Installed Apple-Silicon package, real llguidance and jsonschema, synthetic tokenizer, no model execution",
+  "checks": [
+    {
+      "case": "integer_type",
+      "valid_accepted": true,
+      "invalid_rejected": true,
+      "schema_mask_created": true,
+      "passed": true
+    },
+    {
+      "case": "required",
+      "valid_accepted": true,
+      "invalid_rejected": true,
+      "schema_mask_created": true,
+      "passed": true
+    },
+    {
+      "case": "additional_properties",
+      "valid_accepted": true,
+      "invalid_rejected": true,
+      "schema_mask_created": true,
+      "passed": true
+    },
+    {
+      "case": "array_bounds",
+      "valid_accepted": true,
+      "invalid_rejected": true,
+      "schema_mask_created": true,
+      "passed": true
+    },
+    {
+      "case": "unique_items",
+      "valid_accepted": true,
+      "invalid_rejected": true,
+      "schema_mask_created": false,
+      "passed": true
+    },
+    {
+      "case": "nullable_type",
+      "valid_accepted": true,
+      "invalid_rejected": true,
+      "schema_mask_created": true,
+      "passed": true
+    },
+    {
+      "case": "enum",
+      "valid_accepted": true,
+      "invalid_rejected": true,
+      "schema_mask_created": true,
+      "passed": true
+    },
+    {
+      "case": "pattern",
+      "valid_accepted": true,
+      "invalid_rejected": true,
+      "schema_mask_created": true,
+      "passed": true
+    },
+    {
+      "case": "local_ref",
+      "valid_accepted": true,
+      "invalid_rejected": true,
+      "schema_mask_created": true,
+      "passed": true
+    },
+    {
+      "case": "one_of",
+      "valid_accepted": true,
+      "invalid_rejected": true,
+      "schema_mask_created": true,
+      "passed": true
+    },
+    {
+      "case": "conditional",
+      "valid_accepted": true,
+      "invalid_rejected": true,
+      "schema_mask_created": false,
+      "passed": true
+    },
+    {
+      "case": "dependent_required",
+      "valid_accepted": true,
+      "invalid_rejected": true,
+      "schema_mask_created": false,
+      "passed": true
+    },
+    {
+      "case": "missing_validator_rejected",
+      "passed": true
+    },
+    {
+      "case": "json_object_without_validator",
+      "passed": true
+    }
+  ],
+  "passed": 14
+}

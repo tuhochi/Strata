@@ -1,0 +1,66 @@
+{
+  "release": "v0.2.11-p6",
+  "source_commit": "90db9899d8cf71666bb23ef362e474d6355c1960",
+  "checks": [
+    {
+      "name": "server_and_release_tools",
+      "command": "TMPDIR=<outside-git> STRATA_TOOL_MASK_STRICT=0 python3.12 -m pytest serve fork -n 4 -q",
+      "passed": 1560,
+      "skipped": 14,
+      "subtests_passed": 14237,
+      "success": true
+    },
+    {
+      "name": "terminal",
+      "command": "TMPDIR=<outside-git> STRATA_TOOL_MASK_STRICT=0 python3.12 -m pytest tests/terminal -n 4 -q",
+      "passed": 2710,
+      "skipped": 53,
+      "subtests_passed": 404,
+      "success": true,
+      "executed_source": "b8f65b4c5e6540ffd9bf09fff483a52c7fc4c72f",
+      "runtime_identical_to_release_source": true
+    },
+    {
+      "name": "native_apple_silicon_regression_gate",
+      "passed": 126,
+      "success": true
+    },
+    {
+      "name": "native_metal_ctest_runtime_hello",
+      "passed": 1,
+      "success": true
+    },
+    {
+      "name": "signed_fresh_installation",
+      "passed": 13,
+      "success": true
+    },
+    {
+      "name": "packaged_schema_library_checks",
+      "passed": 14,
+      "success": true
+    },
+    {
+      "name": "forward_port_v0.2.24_p1",
+      "passed": 138,
+      "success": true
+    },
+    {
+      "name": "portable_patch_integrity_idempotence_and_atomic_conflict",
+      "passed": 2,
+      "subtests_passed": 2,
+      "success": true
+    }
+  ],
+  "test_python": "3.12.3 Linux; 3.12.15 packaged macOS runtime",
+  "limits": [
+    "No CUDA/HIP/SYCL or Windows hardware runtime claim.",
+    "Model and throughput acceptance on Mac Studio follows GitHub publication and is documented separately.",
+    "Skipped tests are outside the available platform/dependency matrix; required schema and native-package gates ran."
+  ],
+  "diagnostics": [
+    "Initial unsuitable Python 3.14 and /tmp/.git environment was replaced by isolated Python 3.12 and temporary storage outside Git.",
+    "Legacy non-mask mock-engine fixtures require STRATA_TOOL_MASK_STRICT=0; strict mask tests explicitly enable their own mode.",
+    "A keep-awake test race was fixed by synchronizing the fixture with the asynchronous helper, without changing production keep-awake logic."
+  ]
+}

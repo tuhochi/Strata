@@ -5,14 +5,14 @@
    {
     "entry": "strata.py",
     "format": "tar.gz",
-    "installed_bytes": 157941349,
+    "installed_bytes": 159825962,
     "platform": "macos-arm64",
-    "sha256": "27ab07900c8bbde28bba11647211429316953201b1eaa22bef6df0f227866738",
-    "size": 54154842,
-    "url": "https://raw.githubusercontent.com/tuhochi/Strata/v0.2.11-p5/releases/v0.2.11-p5/control/strata-control-0.1.57.5-macos-arm64.tar.gz"
+    "sha256": "0257dc50dd60e606f0578617c5c95e04c98c4089b0df8c31d2c36b5599ce65e4",
+    "size": 54657203,
+    "url": "https://raw.githubusercontent.com/tuhochi/Strata/v0.2.11-p6/releases/v0.2.11-p6/control/strata-control-0.1.57.6-macos-arm64.tar.gz"
    }
   ],
-  "version": "0.1.57.5"
+  "version": "0.1.57.6"
  },
  "engine": {
   "packages": [
@@ -21,25 +21,25 @@
      "apple-gpu"
     ],
     "backend": "metal",
-    "build_id": "b24b86d02fee859d2a4942a22609ce53d8ac6232",
+    "build_id": "90db9899d8cf71666bb23ef362e474d6355c1960",
     "format": "tar.gz",
     "installed_bytes": 14883529,
-    "manifest_sha256": "370e87b57032f9383f99a7dab8a84248b585fa3cdc8a2c28081cb64e53df5f15",
+    "manifest_sha256": "b2808a95b32dbecc8e34b3c95146d9a1028c10ce752f6915b4a3929414757c61",
     "min_driver": {},
     "min_runtime": null,
     "notes": "",
     "platform": "macos-arm64",
-    "sha256": "7fe30c5806d3b354f95e9df67b896519210d6c878055fdc65ee36d992b1da483",
-    "size": 5370027,
-    "url": "https://raw.githubusercontent.com/tuhochi/Strata/v0.2.11-p5/releases/v0.2.11-p5/engine/strata-engine-engine.tar.gz",
+    "sha256": "b9f9ad6621ba275cf78cb26f6c9a0aaf75545e94afdbe513709174140dc01c17",
+    "size": 5369971,
+    "url": "https://raw.githubusercontent.com/tuhochi/Strata/v0.2.11-p6/releases/v0.2.11-p6/engine/strata-engine-engine.tar.gz",
     "variant": "",
-    "version": "0.1.57.5"
+    "version": "0.1.57.6"
    }
   ]
  },
  "expires_at": null,
  "feed": "strata-updates",
- "generated_at": "2026-11-06T15:17:53Z",
+ "generated_at": "2026-12-04T12:27:16Z",
  "schema_version": 1,
- "sequence": 5
+ "sequence": 6
 }

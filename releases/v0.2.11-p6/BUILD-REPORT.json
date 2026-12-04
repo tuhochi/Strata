@@ -1,0 +1,68 @@
+{
+  "release": "v0.2.11-p6",
+  "source_commit": "90db9899d8cf71666bb23ef362e474d6355c1960",
+  "provenance": {
+    "release": "v0.2.11-p6",
+    "upstream_release": "v0.2.11",
+    "upstream_commit": "c3b3f5035506f3e966f1b4b7b188aeaabae92f1d",
+    "patch_revision": 6,
+    "component_version": "0.1.57.6",
+    "repository": "tuhochi/Strata",
+    "distribution_branch": "patched",
+    "minimum_macos": "15.0",
+    "llama_cpp_commit": "3cf03257f219afbe7334045ff7c6a06ac68c627d",
+    "metal_cpp_url": "https://developer.apple.com/metal/cpp/files/metal-cpp_26.zip",
+    "metal_cpp_sha256": "4df3c078b9aadcb516212e9cb03004cbc5ce9a3e9c068fa3144d021db585a3a4",
+    "upstream_patches": [
+      {
+        "pr": 3800,
+        "commit": "fc2c1ebb7fcc33465d7e2443165112339344b56d",
+        "author": "ncphri"
+      },
+      {
+        "pr": 4222,
+        "commit": "ed7f0d1eadbb79912af6aea82afad4e5ee8b443c",
+        "author": "ncphri"
+      }
+    ],
+    "source_commit": "90db9899d8cf71666bb23ef362e474d6355c1960",
+    "builder": {
+      "platform": "macOS-26.6.2-arm64-arm-64bit",
+      "architecture": "arm64",
+      "sdk": "26.5",
+      "compiler": "Apple clang version 21.0.0 (clang-2100.1.1.101)"
+    }
+  },
+  "component_version": "0.1.57.6",
+  "feed_sequence": 6,
+  "engine": {
+    "version": "0.1.57.6",
+    "platform": "macos-arm64",
+    "backend": "metal",
+    "variant": "",
+    "archs": [
+      "apple-gpu"
+    ],
+    "min_driver": {},
+    "min_runtime": null,
+    "build_id": "90db9899d8cf71666bb23ef362e474d6355c1960",
+    "format": "tar.gz",
+    "url": "https://raw.githubusercontent.com/tuhochi/Strata/v0.2.11-p6/releases/v0.2.11-p6/engine/strata-engine-engine.tar.gz",
+    "size": 5369971,
+    "sha256": "b9f9ad6621ba275cf78cb26f6c9a0aaf75545e94afdbe513709174140dc01c17",
+    "manifest_sha256": "b2808a95b32dbecc8e34b3c95146d9a1028c10ce752f6915b4a3929414757c61",
+    "installed_bytes": 14883529,
+    "notes": ""
+  },
+  "control": {
+    "platform": "macos-arm64",
+    "format": "tar.gz",
+    "url": "https://raw.githubusercontent.com/tuhochi/Strata/v0.2.11-p6/releases/v0.2.11-p6/control/strata-control-0.1.57.6-macos-arm64.tar.gz",
+    "size": 54657203,
+    "sha256": "0257dc50dd60e606f0578617c5c95e04c98c4089b0df8c31d2c36b5599ce65e4",
+    "installed_bytes": 159825962,
+    "entry": "strata.py",
+    "version": "0.1.57.6"
+  },
+  "scope": "Apple Silicon macOS 15+, Qwen XML tool calls; no CUDA/HIP/SYCL runtime claim"
+}
