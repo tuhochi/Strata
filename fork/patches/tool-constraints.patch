@@ -1,5 +1,5 @@
 diff --git a/.github/workflows/terminal-minimal-server.yml b/.github/workflows/terminal-minimal-server.yml
-index e2c753161..fa9339097 100644
+index e2c753161..79468f9a5 100644
 --- a/.github/workflows/terminal-minimal-server.yml
 +++ b/.github/workflows/terminal-minimal-server.yml
 @@ -1,4 +1,4 @@
@@ -61,8 +61,8 @@ index e2c753161..fa9339097 100644
 +        run: |
 +          "$RUNNER_TEMP/strata-runtime-venv/bin/python" -c 'from serve import constrain; assert constrain.available()'
 +          env -u STRATA_TOOL_MASK -u STRATA_TOOL_NAME_ENUM -u STRATA_TOOL_MASK_STRICT \
-+            "$RUNNER_TEMP/strata-runtime-venv/bin/python" -m unittest serve.test_tool_name_constraint serve.test_constrain serve.test_structured
-+      - name: Verify optional JSON Schema postvalidation
++            "$RUNNER_TEMP/strata-runtime-venv/bin/python" -m unittest serve.test_tool_name_constraint serve.test_constrain serve.test_structured serve.test_format_trace
++      - name: Verify full JSON Schema postvalidation
 +        if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
 +        shell: bash
 +        run: |
@@ -435,6 +435,196 @@ index 6f40b6c4d..49e90fc3e 100644
  }
  void window_reset(const strata::core::SessionState* ss) {
      if (g_the_window == nullptr || !g_the_window->ready()) return;
+diff --git a/packaging/locks/runtime-darwin-arm64-cp312.txt b/packaging/locks/runtime-darwin-arm64-cp312.txt
+index 01d65e3fe..1ea1a6cd2 100644
+--- a/packaging/locks/runtime-darwin-arm64-cp312.txt
++++ b/packaging/locks/runtime-darwin-arm64-cp312.txt
+@@ -2,6 +2,8 @@
+ # Made by packaging/lock_wheels.py from requirements.txt + requirements-monitor.txt; installed at BUILD time with
+ #   pip install --require-hashes --no-deps --only-binary=:all: -r <this file>
+ # and never on the user's PC. To change a package: edit requirements.txt, run lock_wheels.py, review the diff.
++attrs==26.1.0 \
++    --hash=sha256:c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309
+ certifi==2026.10.19 \
+     --hash=sha256:42d35340cc5b9ba78e818ddbff0c5b1c2b779de448a340fd1b989f5fa8670e1b
+ charset-normalizer==3.5.1 \
+@@ -10,8 +12,14 @@ idna==3.20 \
+     --hash=sha256:ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c
+ jinja2==3.1.6 \
+     --hash=sha256:85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67
++jsonschema==4.26.0 \
++    --hash=sha256:d489f15263b8d200f8387e64b4c3a75f06629559fb73deb8fdfb525f2dab50ce
++jsonschema-specifications==2025.9.1 \
++    --hash=sha256:98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe
+ linkify-it-py==2.2.0 \
+     --hash=sha256:3adc40eb5af300b2605fcfdb968c24e1d780a90f1f2221af7c15e5111e94d443
++llguidance==1.9.1 \
++    --hash=sha256:a942487cd6221b793df3a11450881a6c9d25a45460a900c56d99b682633c45fe
+ markdown-it-py==4.2.0 \
+     --hash=sha256:9f7ebbcd14fe59494226453aed97c1070d83f8d24b6fc3a3bcf9a38092641c4a
+ markupsafe==3.0.3 \
+@@ -24,20 +32,24 @@ numpy==2.5.3 \
+     --hash=sha256:f59a878c33d6b88122d80d239bb3b845d58708750b0cb06a09aebb9b18ec696c
+ pillow==13.0.0 \
+     --hash=sha256:fc481f742ccda20e9ed760b8f978dff50f2a4e9bc253ac167fb0a05b0783ef52
+-platformdirs==4.13.0 \
+-    --hash=sha256:3dbcf4cd708f21cf876c4eaa90e58412bc4f033d87143f41b1493ff77c25b7e1
++platformdirs==4.14.5 \
++    --hash=sha256:8e778c6fa421516f4d3369449f8df3b0e1b72c0e0005fe88e3ec772d0a14e750
+ psutil==7.2.2 \
+     --hash=sha256:1a7b04c10f32cc88ab39cbf606e117fd74721c831c98a27dc04578deb0c16979
+ pygments==2.21.0 \
+     --hash=sha256:2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9
+ pyyaml==6.0.3 \
+     --hash=sha256:fc09d0aa354569bc501d4e787133afc08552722d3ab34836a80547331bb5d4a0
++referencing==0.37.0 \
++    --hash=sha256:381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231
+ regex==2026.9.10 \
+     --hash=sha256:866de9f98df0611d7b62b3a8729d3284a64c0cc6edd90bb95a533e443a4939cb
+ requests==2.34.2 \
+     --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0
+ rich==15.0.0 \
+     --hash=sha256:33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb
++rpds-py==2026.9.1 \
++    --hash=sha256:e21c1429e205828ea886a2293a4a2c8e01f4c25d9893ca330e97a6cf73f52e7b
+ textual==8.2.8 \
+     --hash=sha256:267375fd402dc8d981457212efa71f0e3365fd17bba144ba9bb3ed7563cb374a
+ tqdm==4.70.1 \
+diff --git a/packaging/locks/runtime-linux-aarch64-cp312.txt b/packaging/locks/runtime-linux-aarch64-cp312.txt
+index c09927726..dffa7d354 100644
+--- a/packaging/locks/runtime-linux-aarch64-cp312.txt
++++ b/packaging/locks/runtime-linux-aarch64-cp312.txt
+@@ -2,6 +2,8 @@
+ # Made by packaging/lock_wheels.py from requirements.txt + requirements-monitor.txt; installed at BUILD time with
+ #   pip install --require-hashes --no-deps --only-binary=:all: -r <this file>
+ # and never on the user's PC. To change a package: edit requirements.txt, run lock_wheels.py, review the diff.
++attrs==26.1.0 \
++    --hash=sha256:c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309
+ certifi==2026.10.19 \
+     --hash=sha256:42d35340cc5b9ba78e818ddbff0c5b1c2b779de448a340fd1b989f5fa8670e1b
+ charset-normalizer==3.5.1 \
+@@ -10,8 +12,14 @@ idna==3.20 \
+     --hash=sha256:ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c
+ jinja2==3.1.6 \
+     --hash=sha256:85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67
++jsonschema==4.26.0 \
++    --hash=sha256:d489f15263b8d200f8387e64b4c3a75f06629559fb73deb8fdfb525f2dab50ce
++jsonschema-specifications==2025.9.1 \
++    --hash=sha256:98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe
+ linkify-it-py==2.2.0 \
+     --hash=sha256:3adc40eb5af300b2605fcfdb968c24e1d780a90f1f2221af7c15e5111e94d443
++llguidance==1.9.1 \
++    --hash=sha256:31b75c9f6e09d000d062ef7e4eb3bcb3759fc1eda5619be50fdd8a830b0e8bdf
+ markdown-it-py==4.2.0 \
+     --hash=sha256:9f7ebbcd14fe59494226453aed97c1070d83f8d24b6fc3a3bcf9a38092641c4a
+ markupsafe==3.0.3 \
+@@ -32,12 +40,16 @@ pygments==2.21.0 \
+     --hash=sha256:2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9
+ pyyaml==6.0.3 \
+     --hash=sha256:9149cad251584d5fb4981be1ecde53a1ca46c891a79788c0df828d2f166bda28
++referencing==0.37.0 \
++    --hash=sha256:381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231
+ regex==2026.9.10 \
+     --hash=sha256:4c66d54042a14a503907d81861b8a5235e6d1f03d4fbc1d8767f652eaf957ac1
+ requests==2.34.2 \
+     --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0
+ rich==15.0.0 \
+     --hash=sha256:33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb
++rpds-py==2026.9.1 \
++    --hash=sha256:2693b2728bbcc48d09a981a356954b0c47c53ff25b545856f28a889ea619f69a
+ textual==8.2.8 \
+     --hash=sha256:267375fd402dc8d981457212efa71f0e3365fd17bba144ba9bb3ed7563cb374a
+ tqdm==4.70.1 \
+diff --git a/packaging/locks/runtime-linux-x86_64-cp312.txt b/packaging/locks/runtime-linux-x86_64-cp312.txt
+index 87346c1d0..158a6210a 100644
+--- a/packaging/locks/runtime-linux-x86_64-cp312.txt
++++ b/packaging/locks/runtime-linux-x86_64-cp312.txt
+@@ -2,6 +2,8 @@
+ # Made by packaging/lock_wheels.py from requirements.txt + requirements-monitor.txt; installed at BUILD time with
+ #   pip install --require-hashes --no-deps --only-binary=:all: -r <this file>
+ # and never on the user's PC. To change a package: edit requirements.txt, run lock_wheels.py, review the diff.
++attrs==26.1.0 \
++    --hash=sha256:c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309
+ certifi==2026.10.19 \
+     --hash=sha256:42d35340cc5b9ba78e818ddbff0c5b1c2b779de448a340fd1b989f5fa8670e1b
+ charset-normalizer==3.5.1 \
+@@ -10,8 +12,14 @@ idna==3.20 \
+     --hash=sha256:ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c
+ jinja2==3.1.6 \
+     --hash=sha256:85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67
++jsonschema==4.26.0 \
++    --hash=sha256:d489f15263b8d200f8387e64b4c3a75f06629559fb73deb8fdfb525f2dab50ce
++jsonschema-specifications==2025.9.1 \
++    --hash=sha256:98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe
+ linkify-it-py==2.2.0 \
+     --hash=sha256:3adc40eb5af300b2605fcfdb968c24e1d780a90f1f2221af7c15e5111e94d443
++llguidance==1.9.1 \
++    --hash=sha256:dfac6021d9c4c5ef16b3a1d336c05ca5e8208ff30dec29d1c63ebcafbee3a346
+ markdown-it-py==4.2.0 \
+     --hash=sha256:9f7ebbcd14fe59494226453aed97c1070d83f8d24b6fc3a3bcf9a38092641c4a
+ markupsafe==3.0.3 \
+@@ -32,12 +40,16 @@ pygments==2.21.0 \
+     --hash=sha256:2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9
+ pyyaml==6.0.3 \
+     --hash=sha256:ba1cc08a7ccde2d2ec775841541641e4548226580ab850948cbfda66a1befcdc
++referencing==0.37.0 \
++    --hash=sha256:381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231
+ regex==2026.9.10 \
+     --hash=sha256:2e67f8843f0e4b931f1fa860bf3bbe4134b714c0155cc5c7c0d7ea450230aae0
+ requests==2.34.2 \
+     --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0
+ rich==15.0.0 \
+     --hash=sha256:33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb
++rpds-py==2026.9.1 \
++    --hash=sha256:addeda51556dac7c1a2f14cda62db8b621cd12afba3091d03a96c72932387eab
+ textual==8.2.8 \
+     --hash=sha256:267375fd402dc8d981457212efa71f0e3365fd17bba144ba9bb3ed7563cb374a
+ tqdm==4.70.1 \
+diff --git a/packaging/locks/runtime-windows-x86_64-cp312.txt b/packaging/locks/runtime-windows-x86_64-cp312.txt
+index 8c3713961..741674d3d 100644
+--- a/packaging/locks/runtime-windows-x86_64-cp312.txt
++++ b/packaging/locks/runtime-windows-x86_64-cp312.txt
+@@ -2,6 +2,8 @@
+ # Made by packaging/lock_wheels.py from requirements.txt + requirements-monitor.txt; installed at BUILD time with
+ #   pip install --require-hashes --no-deps --only-binary=:all: -r <this file>
+ # and never on the user's PC. To change a package: edit requirements.txt, run lock_wheels.py, review the diff.
++attrs==26.1.0 \
++    --hash=sha256:c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309
+ certifi==2026.10.19 \
+     --hash=sha256:42d35340cc5b9ba78e818ddbff0c5b1c2b779de448a340fd1b989f5fa8670e1b
+ charset-normalizer==3.5.1 \
+@@ -12,8 +14,14 @@ idna==3.20 \
+     --hash=sha256:ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c
+ jinja2==3.1.6 \
+     --hash=sha256:85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67
++jsonschema==4.26.0 \
++    --hash=sha256:d489f15263b8d200f8387e64b4c3a75f06629559fb73deb8fdfb525f2dab50ce
++jsonschema-specifications==2025.9.1 \
++    --hash=sha256:98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe
+ linkify-it-py==2.2.0 \
+     --hash=sha256:3adc40eb5af300b2605fcfdb968c24e1d780a90f1f2221af7c15e5111e94d443
++llguidance==1.9.1 \
++    --hash=sha256:8aaa55958adb4871016700e9140543ccbd9d6b5136d0a1756a114af706cc50c1
+ markdown-it-py==4.2.0 \
+     --hash=sha256:9f7ebbcd14fe59494226453aed97c1070d83f8d24b6fc3a3bcf9a38092641c4a
+ markupsafe==3.0.3 \
+@@ -34,12 +42,16 @@ pygments==2.21.0 \
+     --hash=sha256:2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9
+ pyyaml==6.0.3 \
+     --hash=sha256:5fcd34e47f6e0b794d17de1b4ff496c00986e1c83f7ab2fb8fcfe9616ff7477b
++referencing==0.37.0 \
++    --hash=sha256:381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231
+ regex==2026.9.10 \
+     --hash=sha256:4db7d00c4afbfbb55b8e17b1e371da11418ea9389b030acec63c1fa4c7ad4b86
+ requests==2.34.2 \
+     --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0
+ rich==15.0.0 \
+     --hash=sha256:33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb
++rpds-py==2026.9.1 \
++    --hash=sha256:5ce8943f79c2210f7abcc28e86367b03b28d95027fd01c46d2472373ae70c86f
+ textual==8.2.8 \
+     --hash=sha256:267375fd402dc8d981457212efa71f0e3365fd17bba144ba9bb3ed7563cb374a
+ tqdm==4.70.1 \
 diff --git a/requirements.txt b/requirements.txt
 index 19b446ff9..1a1cbe714 100644
 --- a/requirements.txt
@@ -1789,9 +1979,25 @@ index 01b764714..3f3e65303 100644
              svc.load()
              max_req = max_new = int(req.get("max_completion_tokens") or req.get("max_tokens") or 0)   # 0/-1: the rest
 diff --git a/serve/structured.py b/serve/structured.py
-index 1809a0c35..2ecc93032 100644
+index 1809a0c35..fe554a119 100644
 --- a/serve/structured.py
 +++ b/serve/structured.py
+@@ -1,11 +1,11 @@
+ """JSON response formats at the HTTP boundary: prompt once, validate before delivery.
+ 
+-The native engine has no grammar decoder. Failed generations are errors, never
++Token masking and post-validation are separate checks. Failed generations are errors, never
+ silently retried or returned as successful structured output.
+ 
+-`jsonschema` is optional (no new hard dependency of the server): json_object needs only the standard library, and
+-json_schema is checked against its schema when the package is installed - without it, only that the answer is one
+-JSON object, and the server says so once.
++`jsonschema` is required for json_schema requests and included in the fork runtime.
++json_object uses only the standard library. Missing schema validation is a request error,
++never an implicit downgrade to an object-only check.
+ """
+ import json
+ import threading
 @@ -86,7 +86,7 @@ def jsonschema_modules():
              except ImportError:
                  _jsonschema = False
@@ -2841,10 +3047,10 @@ index 627d30c1e..f40418972 100644
          tok = ByteTokenizer()
 diff --git a/serve/test_format_trace.py b/serve/test_format_trace.py
 new file mode 100644
-index 000000000..ad87bdd62
+index 000000000..8381075b2
 --- /dev/null
 +++ b/serve/test_format_trace.py
-@@ -0,0 +1,153 @@
+@@ -0,0 +1,156 @@
 +"""Schema enforcement and request-local evidence, without customer data or a GPU."""
 +import contextlib
 +import io
@@ -2869,6 +3075,9 @@ index 000000000..ad87bdd62
 +
 +class Trace(unittest.TestCase):
 +    def setUp(self):
++        strict = mock.patch.dict("os.environ", {"STRATA_TOOL_MASK_STRICT": "1"})
++        strict.start()
++        self.addCleanup(strict.stop)
 +        self.tok = ByteTokenizer()
 +        self.svc = Service(MockEngine(self.tok, "{}", max_context=4096), self.tok,
 +                           ChatTemplate(Path(__file__).parent / "chat_template.jinja"))

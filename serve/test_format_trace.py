@@ -22,6 +22,9 @@ FMT = {"type": "json_schema", "json_schema": {"name": "synthetic", "schema": SCH
 
 class Trace(unittest.TestCase):
     def setUp(self):
+        strict = mock.patch.dict("os.environ", {"STRATA_TOOL_MASK_STRICT": "1"})
+        strict.start()
+        self.addCleanup(strict.stop)
         self.tok = ByteTokenizer()
         self.svc = Service(MockEngine(self.tok, "{}", max_context=4096), self.tok,
                            ChatTemplate(Path(__file__).parent / "chat_template.jinja"))

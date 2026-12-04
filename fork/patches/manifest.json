@@ -14,6 +14,10 @@
     }
   ],
   "paths": [
+    "packaging/locks/runtime-darwin-arm64-cp312.txt",
+    "packaging/locks/runtime-linux-aarch64-cp312.txt",
+    "packaging/locks/runtime-linux-x86_64-cp312.txt",
+    "packaging/locks/runtime-windows-x86_64-cp312.txt",
     ".github/workflows/terminal-minimal-server.yml",
     "apps/host/tests/component-updates.test.mjs",
     "tests/desktop/test_tester_readme.py",
@@ -57,5 +61,5 @@
     "metal/src/engine/window.cpp",
     "metal/CMakeLists.txt"
   ],
-  "sha256": "bbdfcb7c5b026d85de1f54a589407e21ebc69ee0922d8dd1f3c3d12e6f0cdccd"
+  "sha256": "778133865cbabf83dcdb075ccd3a0bb9bc237a23b5618f518136b828316b2d71"
 }

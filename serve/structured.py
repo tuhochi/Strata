@@ -1,11 +1,11 @@
 """JSON response formats at the HTTP boundary: prompt once, validate before delivery.
 
-The native engine has no grammar decoder. Failed generations are errors, never
+Token masking and post-validation are separate checks. Failed generations are errors, never
 silently retried or returned as successful structured output.
 
-`jsonschema` is optional (no new hard dependency of the server): json_object needs only the standard library, and
-json_schema is checked against its schema when the package is installed - without it, only that the answer is one
-JSON object, and the server says so once.
+`jsonschema` is required for json_schema requests and included in the fork runtime.
+json_object uses only the standard library. Missing schema validation is a request error,
+never an implicit downgrade to an object-only check.
 """
 import json
 import threading
