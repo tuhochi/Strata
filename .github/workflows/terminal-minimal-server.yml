@@ -69,7 +69,22 @@ jobs:
       - name: Run full server suite with explicit legacy-fixture opt-out
         shell: bash
         run: |
-          STRATA_TOOL_MASK_STRICT=0 "$RUNNER_TEMP/strata-runtime-venv/bin/python" -m unittest discover -s terminal/serve -p 'test_*.py'
+          # Keep the original result and expose synthetic failure details as annotations.
+          set +e
+          STRATA_TOOL_MASK_STRICT=0 "$RUNNER_TEMP/strata-runtime-venv/bin/python" -m unittest discover -s terminal/serve -p 'test_*.py' 2>&1 | tee "$RUNNER_TEMP/strata-server-tests.log"
+          result=${PIPESTATUS[0]}
+          set -e
+          if [ "$result" -ne 0 ]; then
+            python - <<'PYLOG'
+          import os
+          from pathlib import Path
+          lines = (Path(os.environ['RUNNER_TEMP']) / 'strata-server-tests.log').read_text(errors='replace').splitlines()
+          detail = '\n'.join(lines[-180:])[-24000:]
+          detail = detail.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          print('::error title=Server regression failure::' + detail)
+          PYLOG
+          fi
+          exit "$result"
       - name: Verify automatic request constraints without mask environment
         if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
         shell: bash
