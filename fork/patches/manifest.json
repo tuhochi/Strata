@@ -47,6 +47,7 @@
     "serve/test_server.py",
     "serve/test_structured.py",
     "serve/test_tool_name_constraint.py",
+    "serve/test_keepawake.py",
     "serve/format_trace.py",
     "serve/test_format_trace.py",
     "serve/test_monitor.py",
@@ -61,5 +62,5 @@
     "metal/src/engine/window.cpp",
     "metal/CMakeLists.txt"
   ],
-  "sha256": "94aa282de313b37a0e1dcb5186fe74a885603ca949f87d3397e5aebc4c0cd2ed"
+  "sha256": "dd5fbb1e014ca9a2edf0f802ebbb0cb7993c5d3901ee46ab7d6d0e57cc005969"
 }

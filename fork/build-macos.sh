@@ -28,7 +28,8 @@ PY
 BUILD="$BUILD_ROOT/builds/$SOURCE_COMMIT/metal"
 OUT="$BUILD_ROOT/artifacts/$SOURCE_COMMIT"
 cmake -S "$SOURCE/metal" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET="$MIN_OS" -DSTRATA_FORK_ENGINE_VERSION="$COMPONENT" -DSTRATA_BUILD_ID="$SOURCE_COMMIT" -DSTRATA_GGML_DIR="$DEPS/llama.cpp" -DMETAL_CPP_DIR="$DEPS/metal-cpp-extract/metal-cpp" -DGGML_NATIVE=OFF
-cmake --build "$BUILD" --target strata --parallel 6
+cmake --build "$BUILD" --target strata runtime_hello --parallel 6
+ctest --test-dir "$BUILD" --output-on-failure
 export MACOSX_DEPLOYMENT_TARGET="$MIN_OS"
 "$BUILD/strata" --version
 mkdir -p "$OUT/engine-stage/metal/engine-msl" "$OUT/engine-stage/metal/kernels" "$OUT/engine-stage/metal/data"

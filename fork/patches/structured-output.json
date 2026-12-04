@@ -1,0 +1,31 @@
+{
+  "base": "v0.2.11-p5",
+  "tested_layouts": [
+    "serve/",
+    "terminal/serve/"
+  ],
+  "paths": [
+    "packaging/locks/runtime-darwin-arm64-cp312.txt",
+    "packaging/locks/runtime-linux-aarch64-cp312.txt",
+    "packaging/locks/runtime-linux-x86_64-cp312.txt",
+    "packaging/locks/runtime-windows-x86_64-cp312.txt",
+    "requirements.txt",
+    "serve/constrain.py",
+    "serve/fake_mask_engine.py",
+    "serve/responses.py",
+    "serve/server.py",
+    "serve/structured.py",
+    "serve/test_constrain.py",
+    "serve/test_ds_parallel.py",
+    "serve/test_server.py",
+    "serve/test_structured.py",
+    "serve/test_tool_name_constraint.py",
+    "serve/format_trace.py",
+    "serve/test_format_trace.py",
+    "serve/test_monitor.py",
+    "serve/web/monitor.js",
+    "serve/web/monitor.html",
+    "fork/check-structured-output.sh"
+  ],
+  "sha256": "88a8c83397ffa6035f9fe19f401897944f348920ecbbd0cd0e790294d71bdcbc"
+}
