@@ -7679,7 +7679,7 @@ def make_handler(svc: Service):
             # before the close reaches it, and that request fails with "response ended prematurely" without the
             # server ever reading it (a .NET agent app, 2026-10-03: 25 of ~1000 requests, 1-24 ms after the previous answer).
             self.send_header("Connection", "close")
-            format_trace = getattr(svc.request_trace, "format", None)
+            format_trace = getattr(getattr(svc, "request_trace", None), "format", None)
             if format_trace is not None:
                 self.send_header("X-Strata-Request-ID", format_trace.facts["id"])
             super().end_headers()
@@ -8448,7 +8448,7 @@ def make_handler(svc: Service):
                         record["finished_at"] = time.time()
                         record["state"] = "error" if record.get("error") else record.get("outcome", "completed")
                     svc.request_trace.record = None
-                format_trace = getattr(svc.request_trace, "format", None)
+                format_trace = getattr(getattr(svc, "request_trace", None), "format", None)
                 if format_trace is not None:
                     format_trace.finish()
                     svc.request_trace.format = None
