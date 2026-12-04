@@ -25,7 +25,7 @@ class FormatTrace:
                       "constraint_status": "pending" if kind else "not_requested",
                       "constraint_reason": None, "constraint_used": False,
                       "constraint_fallback": False, "tool_mask_used": False,
-                      "validation_mode": "pending" if kind else "none"}
+                      "validation_mode": "pending" if kind else "none", "generation_ids": []}
 
     def attach(self, record):
         self.record = record

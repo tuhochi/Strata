@@ -4,6 +4,7 @@ import io
 import json
 import threading
 import unittest
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
@@ -66,6 +67,17 @@ class Trace(unittest.TestCase):
             return record["id"]
         with ThreadPoolExecutor(max_workers=8) as pool:
             self.assertEqual(len(set(pool.map(run, range(8)))), 8)
+
+    def test_multiple_generations_keep_distinct_ids_and_one_http_trace(self):
+        trace = self.begin()
+        for _ in range(2):
+            list(self.svc.run(self.tok.encode("synthetic"), False, None, 32, {}, threading.Event()))
+        generations = trace.facts["generation_ids"]
+        self.assertEqual(len(set(generations)), 2)
+        self.assertNotIn(trace.facts["id"], generations)
+        queued = [row for row in self.svc.terminal_events if row["event"] == "queued"]
+        self.assertEqual({row["request_id"] for row in queued}, set(generations))
+        self.assertEqual({row["http_request_id"] for row in queued}, {trace.facts["id"]})
 
     def test_protocol_use_and_runtime_fallback(self):
         trace = self.begin()
@@ -135,6 +147,16 @@ class Trace(unittest.TestCase):
 
 
 class HTTPFormatMonitor(Monitor):
+    def test_response_header_correlates_with_monitor_record(self):
+        request = urllib.request.Request(self.base + "/v1/responses",
+            json.dumps({"input": "synthetic", "max_output_tokens": 256}).encode(),
+            {"Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=10) as response:
+            request_id = response.headers.get("X-Strata-Request-ID")
+            response.read()
+        self.assertEqual(request_id, self.svc.api_requests[-1]["id"])
+        self.assertEqual(len(request_id), 12)
+
     def test_responses_format_and_summary(self):
         self.engine.script = self.tok.encode('{"n":1}<|im_end|>', parse_special=True)
         for kind in ("json_object", "json_schema", "text", None):

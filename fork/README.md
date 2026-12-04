@@ -127,6 +127,8 @@ The [p3 Mac hardware benchmark](evaluation/P3-HARDWARE-20261106.md) now verifies
 
 Der Wartungsrelease basiert auf v0.2.11-p5. `jsonschema` wird im privaten Python-Paket mitgeliefert. JSON-Schema-Anfragen ohne diese Abhängigkeit werden abgelehnt; ein nur syntaktisch korrektes JSON-Objekt ersetzt keine Schema-Prüfung. Bei nicht unterstützten Masken-Grammatiken bleibt im JSON-only-Pfad die vollständige Nachvalidierung aktiv. Eine schemawidrige Antwort wird als Fehler ausgegeben. Im strikten Tool-Pfad bleiben fehlgeschlagene Grammatikstarts Fehler.
 
+Der Antwort-Header `X-Strata-Request-ID` entspricht der HTTP-Anfrage-ID in Monitor und strukturierten Logs; interne Generierungsschritte behalten getrennte IDs und verweisen mit `http_request_id` auf dieselbe Anfrage. So kann das LLM-Gateway später die Antwort mit dem Engine-Protokoll korrelieren.
+
 Monitor und strukturierte Logzeilen unterscheiden angefordertes Format, Maskenstatus, tatsächlich beobachteten Einsatz, Rückfall, Tool-Namensmasken und Validierungsmodus. Eine Denkphase ist nicht durch die JSON-Maske beschränkt. Es werden keine exakten maskierten Tokenzahlen aus vorbereiteten Maskenzeilen abgeleitet. Neue Diagnosezeilen enthalten ausschließlich feste Status-/Fehlerkennungen und eine Anfrage-ID, keine Schema-, Prompt- oder Antwortinhalte.
 
 ### Auf zukünftige Versionen übernehmen

@@ -1492,7 +1492,7 @@ index 000000000..858eae7e2
 +    sys.exit(main())
 diff --git a/serve/format_trace.py b/serve/format_trace.py
 new file mode 100644
-index 000000000..debf1f6b9
+index 000000000..150803de2
 --- /dev/null
 +++ b/serve/format_trace.py
 @@ -0,0 +1,125 @@
@@ -1523,7 +1523,7 @@ index 000000000..debf1f6b9
 +                      "constraint_status": "pending" if kind else "not_requested",
 +                      "constraint_reason": None, "constraint_used": False,
 +                      "constraint_fallback": False, "tool_mask_used": False,
-+                      "validation_mode": "pending" if kind else "none"}
++                      "validation_mode": "pending" if kind else "none", "generation_ids": []}
 +
 +    def attach(self, record):
 +        self.record = record
@@ -1680,7 +1680,7 @@ index d5ea4cd00..6b638b95b 100644
      if choice == "none":
          return None, names, skipped
 diff --git a/serve/server.py b/serve/server.py
-index 01b764714..3f3e65303 100644
+index 01b764714..07ae67bf0 100644
 --- a/serve/server.py
 +++ b/serve/server.py
 @@ -83,7 +83,9 @@ from serve import owner_guard  # noqa: E402
@@ -1862,7 +1862,17 @@ index 01b764714..3f3e65303 100644
      def set_family(self, family: str | None) -> None:
          """A family whose text differs from the Qwen form this server was written for (DeepSeek-V4.1: its own end
          token, DSML tool calls, reasoning-effort words).  The others keep the defaults."""
-@@ -5609,6 +5725,8 @@ class Service:
+@@ -4917,6 +5033,9 @@ class Service:
+         self.terminal_event_seq += 1
+         row = {"seq": self.terminal_event_seq, "at": time.time(),
+                "request_id": request_id, "event": event}
++        request = self.terminal_requests.get(request_id)
++        if request is not None and request.get("http_request_id"):
++            row["http_request_id"] = request["http_request_id"]
+         if outcome is not None:
+             row["outcome"] = outcome
+         self.terminal_events.append(row)
+@@ -5609,6 +5728,8 @@ class Service:
  
      def begin_request(self, path, req):
          """#332: a monitor record for this request, or None when the monitor is off (nothing is kept then)."""
@@ -1871,7 +1881,7 @@ index 01b764714..3f3e65303 100644
          if not self.api_monitor:
              return None
          raw = json.dumps(req, ensure_ascii=False, indent=2)
-@@ -5622,6 +5740,7 @@ class Service:
+@@ -5622,6 +5743,7 @@ class Service:
                    "_clock": time.perf_counter()}
          with self.status_lock:
              self.api_requests.append(record)
@@ -1879,7 +1889,7 @@ index 01b764714..3f3e65303 100644
          self.request_trace.record = record
          return record
  
-@@ -5756,7 +5875,9 @@ class Service:
+@@ -5756,7 +5878,9 @@ class Service:
              "service": "strata", "model": self.model,
              "loaded": self.loaded(), "auto_load": hasattr(self.engine, "restart"),
              "structured_output": {"formats": ["json_object", "json_schema"], "method": "prompt_and_validate",
@@ -1890,7 +1900,7 @@ index 01b764714..3f3e65303 100644
              "engine": (getattr(self.engine, "info", {}) or {}).get("version"),
              "started": int(self.started_at), "uptime_s": int(time.time() - self.started_at),
              "cache_max_tokens": ctx,
-@@ -6256,7 +6377,8 @@ class Service:
+@@ -6256,7 +6380,8 @@ class Service:
                  out.append(ev)
              return out
          opening = []                                    # without thinking the prompt ends with the forced opening:
@@ -1900,17 +1910,27 @@ index 01b764714..3f3e65303 100644
              opening, force = parser.feed(force), None
          tail = ""                                       # the last characters written (the newlines before a call)
          answered, close_retried = False, False          # #1053: content or a call came out; the thinking was closed
-@@ -6284,7 +6406,8 @@ class Service:
+@@ -6284,7 +6409,10 @@ class Service:
          par = bool(getattr(self.engine, "batch", 0))
          st = {} if par else self.status
          rate = collections.deque(maxlen=32) if par else self.rate
--        request_id = uuid.uuid4().hex[:12]
 +        format_trace = getattr(self.request_trace, "format", None)
-+        request_id = format_trace.facts["id"] if format_trace else uuid.uuid4().hex[:12]
+         request_id = uuid.uuid4().hex[:12]
++        if format_trace is not None:
++            format_trace.update(generation_ids=[*format_trace.facts["generation_ids"], request_id])
          setattr(cancel, "_strata_request_id", request_id)
          deadline = time.monotonic() + self.queue_timeout_s if self.queue_timeout_s is not None else None
          if deadline is not None:
-@@ -6374,6 +6497,10 @@ class Service:
+@@ -6307,6 +6435,8 @@ class Service:
+             self.terminal_requests[request_id] = {"id": request_id, "state": "queued",
+                                                     "queued_at": time.time(), "admitted_at": None,
+                                                     "prompt_tokens": len(ids)}
++            if format_trace is not None:
++                self.terminal_requests[request_id]["http_request_id"] = format_trace.facts["id"]
+             self._terminal_event_locked(request_id, "queued")
+         queued_counted = True
+         try:
+@@ -6374,6 +6504,10 @@ class Service:
                      prompt, thought = ids, 0            # thought: the reasoning tokens so far (the budget's count)
                      for ev in opening:
                          yield "event", ev
@@ -1921,7 +1941,7 @@ index 01b764714..3f3e65303 100644
                      while True:
                          segment_before = getattr(self.engine, "last", None)
                          segments_before = len(segments)     # (#879: a pass sent again leaves no segment)
-@@ -6557,6 +6684,8 @@ class Service:
+@@ -6557,6 +6691,8 @@ class Service:
                                      for ev in evs:
                                          yield "event", ev
                                  prompt = prompt + seg + extra
@@ -1930,7 +1950,7 @@ index 01b764714..3f3e65303 100644
                                  finish = "length"
                                  continue
                          if not (wrap or opens) or cancel.is_set():
-@@ -6590,6 +6719,8 @@ class Service:
+@@ -6590,6 +6726,8 @@ class Service:
                              finish = "stop"
                              break
                          prompt = prompt + seg + extra
@@ -1939,7 +1959,7 @@ index 01b764714..3f3e65303 100644
                      if cancel.is_set():
                          finish = "cancel"
                      elif looped:
-@@ -7342,6 +7473,12 @@ def structured_chunks(chunks, validator):
+@@ -7342,6 +7480,12 @@ def structured_chunks(chunks, validator):
                  yield chunk if progress else None
          result = openai_collect(buffered)
          choice = result["choices"][0]
@@ -1952,7 +1972,17 @@ index 01b764714..3f3e65303 100644
          content = validated_json(choice["message"]["content"], validator, choice["finish_reason"])
          # logprobs: the entries spell what the model wrote, which this function replaces with the
          # canonical JSON.  `_structured_logprobs` gives back the form the tokens spell, or None.
-@@ -8347,6 +8484,10 @@ def make_handler(svc: Service):
+@@ -7666,6 +7810,9 @@ def make_handler(svc: Service):
+             # before the close reaches it, and that request fails with "response ended prematurely" without the
+             # server ever reading it (a .NET agent app, 2026-10-03: 25 of ~1000 requests, 1-24 ms after the previous answer).
+             self.send_header("Connection", "close")
++            format_trace = getattr(svc.request_trace, "format", None)
++            if format_trace is not None:
++                self.send_header("X-Strata-Request-ID", format_trace.facts["id"])
+             super().end_headers()
+ 
+         def _watch_client(self, cancel: threading.Event) -> None:
+@@ -8347,6 +8494,10 @@ def make_handler(svc: Service):
                          record["finished_at"] = time.time()
                          record["state"] = "error" if record.get("error") else record.get("outcome", "completed")
                      svc.request_trace.record = None
@@ -1963,7 +1993,7 @@ index 01b764714..3f3e65303 100644
  
          def _images(self, req):
              """POST /v1/images/generations (serve/images.py): one sd-cli job in the GPU's turn."""
-@@ -8589,8 +8730,12 @@ def make_handler(svc: Service):
+@@ -8589,8 +8740,12 @@ def make_handler(svc: Service):
              if tool_choice_of(req.get("tool_choice"))[0] == "none":   # as the Responses route: no tools are offered
                  tools = None
              force = svc.force_text(forced_call(req.get("tool_choice"), tools))      # a bad value is a 400 before anything is sent
@@ -3047,16 +3077,17 @@ index 627d30c1e..f40418972 100644
          tok = ByteTokenizer()
 diff --git a/serve/test_format_trace.py b/serve/test_format_trace.py
 new file mode 100644
-index 000000000..8381075b2
+index 000000000..2c740b154
 --- /dev/null
 +++ b/serve/test_format_trace.py
-@@ -0,0 +1,156 @@
+@@ -0,0 +1,178 @@
 +"""Schema enforcement and request-local evidence, without customer data or a GPU."""
 +import contextlib
 +import io
 +import json
 +import threading
 +import unittest
++import urllib.request
 +from concurrent.futures import ThreadPoolExecutor
 +from pathlib import Path
 +from unittest import mock
@@ -3119,6 +3150,17 @@ index 000000000..8381075b2
 +            return record["id"]
 +        with ThreadPoolExecutor(max_workers=8) as pool:
 +            self.assertEqual(len(set(pool.map(run, range(8)))), 8)
++
++    def test_multiple_generations_keep_distinct_ids_and_one_http_trace(self):
++        trace = self.begin()
++        for _ in range(2):
++            list(self.svc.run(self.tok.encode("synthetic"), False, None, 32, {}, threading.Event()))
++        generations = trace.facts["generation_ids"]
++        self.assertEqual(len(set(generations)), 2)
++        self.assertNotIn(trace.facts["id"], generations)
++        queued = [row for row in self.svc.terminal_events if row["event"] == "queued"]
++        self.assertEqual({row["request_id"] for row in queued}, set(generations))
++        self.assertEqual({row["http_request_id"] for row in queued}, {trace.facts["id"]})
 +
 +    def test_protocol_use_and_runtime_fallback(self):
 +        trace = self.begin()
@@ -3188,6 +3230,16 @@ index 000000000..8381075b2
 +
 +
 +class HTTPFormatMonitor(Monitor):
++    def test_response_header_correlates_with_monitor_record(self):
++        request = urllib.request.Request(self.base + "/v1/responses",
++            json.dumps({"input": "synthetic", "max_output_tokens": 256}).encode(),
++            {"Content-Type": "application/json"})
++        with urllib.request.urlopen(request, timeout=10) as response:
++            request_id = response.headers.get("X-Strata-Request-ID")
++            response.read()
++        self.assertEqual(request_id, self.svc.api_requests[-1]["id"])
++        self.assertEqual(len(request_id), 12)
++
 +    def test_responses_format_and_summary(self):
 +        self.engine.script = self.tok.encode('{"n":1}<|im_end|>', parse_special=True)
 +        for kind in ("json_object", "json_schema", "text", None):

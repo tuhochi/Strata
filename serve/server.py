@@ -5033,6 +5033,9 @@ class Service:
         self.terminal_event_seq += 1
         row = {"seq": self.terminal_event_seq, "at": time.time(),
                "request_id": request_id, "event": event}
+        request = self.terminal_requests.get(request_id)
+        if request is not None and request.get("http_request_id"):
+            row["http_request_id"] = request["http_request_id"]
         if outcome is not None:
             row["outcome"] = outcome
         self.terminal_events.append(row)
@@ -6407,7 +6410,9 @@ class Service:
         st = {} if par else self.status
         rate = collections.deque(maxlen=32) if par else self.rate
         format_trace = getattr(self.request_trace, "format", None)
-        request_id = format_trace.facts["id"] if format_trace else uuid.uuid4().hex[:12]
+        request_id = uuid.uuid4().hex[:12]
+        if format_trace is not None:
+            format_trace.update(generation_ids=[*format_trace.facts["generation_ids"], request_id])
         setattr(cancel, "_strata_request_id", request_id)
         deadline = time.monotonic() + self.queue_timeout_s if self.queue_timeout_s is not None else None
         if deadline is not None:
@@ -6430,6 +6435,8 @@ class Service:
             self.terminal_requests[request_id] = {"id": request_id, "state": "queued",
                                                     "queued_at": time.time(), "admitted_at": None,
                                                     "prompt_tokens": len(ids)}
+            if format_trace is not None:
+                self.terminal_requests[request_id]["http_request_id"] = format_trace.facts["id"]
             self._terminal_event_locked(request_id, "queued")
         queued_counted = True
         try:
@@ -7803,6 +7810,9 @@ def make_handler(svc: Service):
             # before the close reaches it, and that request fails with "response ended prematurely" without the
             # server ever reading it (a .NET agent app, 2026-10-03: 25 of ~1000 requests, 1-24 ms after the previous answer).
             self.send_header("Connection", "close")
+            format_trace = getattr(svc.request_trace, "format", None)
+            if format_trace is not None:
+                self.send_header("X-Strata-Request-ID", format_trace.facts["id"])
             super().end_headers()
 
         def _watch_client(self, cancel: threading.Event) -> None:
