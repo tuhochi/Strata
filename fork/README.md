@@ -121,3 +121,18 @@ or JSON-with-tools correctness.
 Patch revision p2 corrects the name/schema mask-width composition, with a failing-then-passing real-llguidance regression test. See the [source audit](evaluation/json/AUDIT-20261106.md). It does not add uniqueItems support; its Mac API comparison must be recorded separately from p1.
 
 The [p3 Mac hardware benchmark](evaluation/P3-HARDWARE-20261106.md) now verifies the frozen name tests and all three JSON-plus-tools cases. One schema array case remains invalid. These results are for this Mac/model; other GPU backends remain unverified.
+
+
+## JSON-Schema und Anfrageprotokollierung ab v0.2.11-p6
+
+Der Wartungsrelease basiert auf v0.2.11-p5. `jsonschema` wird im privaten Python-Paket mitgeliefert. JSON-Schema-Anfragen ohne diese Abhängigkeit werden abgelehnt; ein nur syntaktisch korrektes JSON-Objekt ersetzt keine Schema-Prüfung. Bei nicht unterstützten Masken-Grammatiken bleibt im JSON-only-Pfad die vollständige Nachvalidierung aktiv. Eine schemawidrige Antwort wird als Fehler ausgegeben. Im strikten Tool-Pfad bleiben fehlgeschlagene Grammatikstarts Fehler.
+
+Monitor und strukturierte Logzeilen unterscheiden angefordertes Format, Maskenstatus, tatsächlich beobachteten Einsatz, Rückfall, Tool-Namensmasken und Validierungsmodus. Eine Denkphase ist nicht durch die JSON-Maske beschränkt. Es werden keine exakten maskierten Tokenzahlen aus vorbereiteten Maskenzeilen abgeleitet. Neue Diagnosezeilen enthalten ausschließlich feste Status-/Fehlerkennungen und eine Anfrage-ID, keine Schema-, Prompt- oder Antwortinhalte.
+
+### Auf zukünftige Versionen übernehmen
+
+Die Quellkorrektur ist Teil von `fork/patches/tool-constraints.patch`; `fork/refresh-patch.py` exportiert auch Format-Trace, Monitor-Oberfläche und Regressionstests. `fork/update.py` bleibt der vorhandene Einstieg für neue Upstream-Versionen. Nach Versions- oder Layoutwechsel die neuen Pfade in der Exportliste prüfen und Konflikte fachlich auflösen. `fork/patch.py --target <checkout> --check` prüft die Anwendbarkeit, danach führt `sh fork/check-structured-output.sh` die Regressionstests aus. Das Skript unterstützt sowohl `serve/` als auch `terminal/serve/`; ein konfliktfreies Anwenden auf beliebige zukünftige Quellen wird nicht versprochen. Der Apple-Silicon-Build ruft diese Prüfung ebenfalls vor dem Kompilieren auf.
+
+### Wartungsrelease veröffentlichen
+
+v0.2.11-p6 wird als eigener unveränderlicher Tag mit Paketen, Prüfsummen, Signaturen und deutschen Release-Notizen veröffentlicht. Nur diesen Tag und seinen Wartungsbranch pushen; den bereits neueren `patched`-Branch und GitHub Latest nicht zurücksetzen. Erst nach überprüfter GitHub-Veröffentlichung auf Mac Studio installieren. Vor dem Dienstwechsel laufende Arbeit abschließen lassen und neue Anfragen kontrolliert zurückhalten. DEX-13 bleibt zunächst bei json_object.

@@ -27,7 +27,7 @@ def verify(archive):
             subprocess.run([str(command), *args], cwd='/tmp', env=env, check=True, stdout=subprocess.DEVNULL)
         python = bundle / 'python/bin/python3'
         subprocess.run([str(python), '-c',
-                        'import llguidance, numpy; from serve.constrain import ToolNameConstraint; '
+                        'import llguidance, numpy, jsonschema; from serve.constrain import ToolNameConstraint; '
                         'from strata_control.signing import load_trusted_keys; '
                         'assert load_trusted_keys(); print("Relocated runtime, constraint module and trust key verified")'],
                        cwd=bundle, env=env, check=True)

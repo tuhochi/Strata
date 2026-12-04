@@ -43,6 +43,11 @@
     "serve/test_server.py",
     "serve/test_structured.py",
     "serve/test_tool_name_constraint.py",
+    "serve/format_trace.py",
+    "serve/test_format_trace.py",
+    "serve/test_monitor.py",
+    "serve/web/monitor.js",
+    "serve/web/monitor.html",
     "setup.py",
     "src/core/verify.cpp",
     "src/program/generate.cpp",
@@ -52,5 +57,5 @@
     "metal/src/engine/window.cpp",
     "metal/CMakeLists.txt"
   ],
-  "sha256": "0ec5cbfb3f4dd098a6cf2dc4e119e4761020864f70436c0a700310347a76d72d"
+  "sha256": "bbdfcb7c5b026d85de1f54a589407e21ebc69ee0922d8dd1f3c3d12e6f0cdccd"
 }

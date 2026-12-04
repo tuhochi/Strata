@@ -12,6 +12,7 @@ VENV="$BUILD_ROOT/venv"
 if [[ ! -x "$VENV/bin/python" ]]; then "$PYTHON" -m venv "$VENV"; fi
 "$VENV/bin/pip" install --disable-pip-version-check -r "$SOURCE/requirements.txt" -r "$SOURCE/requirements-build.txt"
 export PATH="$VENV/bin:$PATH"
+STRATA_FORK_PYTHON="$VENV/bin/python" sh "$SOURCE/fork/check-structured-output.sh"
 DEPS="$BUILD_ROOT/deps"
 mkdir -p "$DEPS"
 if [[ ! -d "$DEPS/llama.cpp/.git" ]]; then git clone --filter=blob:none --no-checkout https://github.com/ggml-org/llama.cpp.git "$DEPS/llama.cpp"; fi

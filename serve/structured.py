@@ -86,7 +86,7 @@ def jsonschema_modules():
             except ImportError:
                 _jsonschema = False
                 print('[strata] response_format json_schema: the Python package jsonschema is not installed, so '
-                      'answers are only checked to be one JSON object (python -m pip install "jsonschema>=4.23,<5")',
+                      'json_schema requests are rejected (python -m pip install "jsonschema>=4.23,<5")',
                       flush=True)
         return _jsonschema or None
 
@@ -152,6 +152,8 @@ def prepare_format(response_format, messages, with_tools=False):
             raise ValueError("response_format schema must accept only JSON objects at its root "
                              "(type object, or anyOf/oneOf of object schemas)")
         modules = jsonschema_modules()
+        if modules is None:
+            raise ValueError("json_schema requires the jsonschema package for full response validation")
     else:
         raise ValueError("response_format.type must be text, json_object or json_schema")
 
@@ -178,7 +180,7 @@ def prepare_format(response_format, messages, with_tools=False):
             cls.check_schema(schema)
             validator = cls(schema, registry=Registry(retrieve=no_remote))
         except SchemaError as exc:
-            raise ValueError(f"invalid response_format schema: {exc.message}") from exc
+            raise ValueError("invalid response_format schema") from None
     directive = ("OUTPUT FORMAT REQUIREMENT: Return exactly one JSON object matching the JSON Schema below. "
                  "No Markdown, headings, code fences, commentary, or text outside the JSON. "
                  "Use every required field, correct types, and only allowed fields. "

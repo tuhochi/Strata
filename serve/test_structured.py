@@ -181,16 +181,14 @@ class Structured(unittest.TestCase):
             self.assertEqual(self.request("/v1/chat/completions", [])[0], 400)
             load.assert_not_called()
 
-    def test_without_jsonschema_an_object_is_still_required(self):
-        # jsonschema is optional: without it json_schema answers are checked to be one JSON object, json_object
-        # never needs it, and nothing is imported at server start
+    def test_without_jsonschema_schema_requests_are_rejected(self):
         with mock.patch.object(structured, "_jsonschema", False):
-            self.assertEqual(self.chat()[0], 200)
-            for script in ("## Film Plan - Photobooth", "[1, 2]"):
-                code, reply = self.chat(script)
-                self.assertEqual(code, 502, script)
-                self.assertEqual(reply["error"]["code"], "structured_output_failed")
+            code, reply = self.chat()
+            self.assertEqual(code, 400)
+            self.assertIn("requires the jsonschema package", reply["error"]["message"])
             self.assertEqual(self.chat('{"answer":4}', response_format={"type": "json_object"})[0], 200)
+            for script in ("not JSON", "[1, 2]"):
+                self.assertEqual(self.chat(script, response_format={"type": "json_object"})[0], 502)
 
     def test_root_unions_of_object_shapes_are_accepted(self):
         # A root anyOf of object shapes (sent by apps written against llama.cpp's grammar path) still means

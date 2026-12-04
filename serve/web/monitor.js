@@ -81,6 +81,8 @@ async function showDetail() {
   text("detail-prompt", value.usage?.prompt_tokens ?? value.usage?.input_tokens ?? "—");
   text("detail-tokens", value.usage?.completion_tokens ?? value.usage?.output_tokens ?? "—");
   text("detail-speed", speed(value.timings?.predicted_per_second)); text("detail-format", value.response_format || "text");
+  text("detail-constraint", `${value.constraint_status || "unknown"}${value.constraint_reason ? " · " + value.constraint_reason : ""}${value.constraint_used ? " · used" : ""}${value.constraint_fallback ? " · fallback occurred" : ""}`);
+  text("detail-validation", value.validation_mode || "unknown");
   $("detail-error").hidden = !value.error; text("detail-error", value.error?.message || ""); content();
 }
 async function refresh() {

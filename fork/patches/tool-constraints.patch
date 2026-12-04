@@ -1,5 +1,5 @@
 diff --git a/.github/workflows/terminal-minimal-server.yml b/.github/workflows/terminal-minimal-server.yml
-index e2c75316..fa933909 100644
+index e2c753161..fa9339097 100644
 --- a/.github/workflows/terminal-minimal-server.yml
 +++ b/.github/workflows/terminal-minimal-server.yml
 @@ -1,4 +1,4 @@
@@ -69,7 +69,7 @@ index e2c75316..fa933909 100644
 +          "$RUNNER_TEMP/strata-runtime-venv/bin/python" -m pip install 'jsonschema==4.26.0'
 +          STRATA_TOOL_MASK_STRICT=0 "$RUNNER_TEMP/strata-runtime-venv/bin/python" -m unittest serve.test_constrain serve.test_structured
 diff --git a/apps/host/tests/component-updates.test.mjs b/apps/host/tests/component-updates.test.mjs
-index 34aadc0e..4547e984 100644
+index 34aadc0e0..4547e984c 100644
 --- a/apps/host/tests/component-updates.test.mjs
 +++ b/apps/host/tests/component-updates.test.mjs
 @@ -313,7 +313,7 @@ test('packaged: an app update that ends the app is recorded as finished by the n
@@ -82,7 +82,7 @@ index 34aadc0e..4547e984 100644
    try {
      const { fileURLToPath } = await import('node:url');
 diff --git a/docs/DETAILS.md b/docs/DETAILS.md
-index d2c0bb19..798f2ac8 100644
+index d2c0bb194..798f2ac85 100644
 --- a/docs/DETAILS.md
 +++ b/docs/DETAILS.md
 @@ -520,6 +520,9 @@ applies at the next start. Network, key, MCP and program keys are not editable t
@@ -147,7 +147,7 @@ index d2c0bb19..798f2ac8 100644
  - Context is chosen in setup (8K-262K). Requests longer than that are refused, never cut silently.
 diff --git a/include/strata/core/token_mask.hpp b/include/strata/core/token_mask.hpp
 new file mode 100644
-index 00000000..752ed44d
+index 000000000..752ed44dc
 --- /dev/null
 +++ b/include/strata/core/token_mask.hpp
 @@ -0,0 +1,162 @@
@@ -314,7 +314,7 @@ index 00000000..752ed44d
 +
 +}  // namespace strata::core
 diff --git a/include/strata/core/verify.hpp b/include/strata/core/verify.hpp
-index 258ba76e..20b62af6 100644
+index 258ba76e3..20b62af6d 100644
 --- a/include/strata/core/verify.hpp
 +++ b/include/strata/core/verify.hpp
 @@ -180,6 +180,24 @@ public:
@@ -343,7 +343,7 @@ index 258ba76e..20b62af6 100644
      /// LAYER SPLIT (multi-GPU): this verifier runs layers [layer_begin, layer_end) of every window.  A stage that
      /// does not start at layer 0 takes its residual from `handoff_in` instead of embedding the tokens; a stage that
 diff --git a/metal/CMakeLists.txt b/metal/CMakeLists.txt
-index 85ff9112..02d9537a 100644
+index 85ff9112a..02d9537ac 100644
 --- a/metal/CMakeLists.txt
 +++ b/metal/CMakeLists.txt
 @@ -114,7 +114,8 @@ file(GLOB STRATA_METAL_ENGINE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_D
@@ -357,7 +357,7 @@ index 85ff9112..02d9537a 100644
  target_link_libraries(strata_metal_host PUBLIC strata_gpu_metal ggml-cpu ggml-base)
  
 diff --git a/metal/src/engine/window.cpp b/metal/src/engine/window.cpp
-index 6f40b6c4..49e90fc3 100644
+index 6f40b6c4d..49e90fc3e 100644
 --- a/metal/src/engine/window.cpp
 +++ b/metal/src/engine/window.cpp
 @@ -24,6 +24,7 @@
@@ -436,20 +436,21 @@ index 6f40b6c4..49e90fc3 100644
  void window_reset(const strata::core::SessionState* ss) {
      if (g_the_window == nullptr || !g_the_window->ready()) return;
 diff --git a/requirements.txt b/requirements.txt
-index 19b446ff..3a4559c2 100644
+index 19b446ff9..1a1cbe714 100644
 --- a/requirements.txt
 +++ b/requirements.txt
-@@ -15,6 +15,7 @@ requests==2.34.2
+@@ -15,6 +15,8 @@ requests==2.34.2
  pillow==13.0.0; python_version >= "3.11"
  pillow==12.3.0; python_version < "3.11"
  psutil==7.2.2
 +llguidance==1.9.1
++jsonschema==4.26.0
  
  # their dependencies
  markupsafe==3.0.3
 diff --git a/serve/constrain.py b/serve/constrain.py
 new file mode 100644
-index 00000000..66954c3a
+index 000000000..751555ea1
 --- /dev/null
 +++ b/serve/constrain.py
 @@ -0,0 +1,751 @@
@@ -870,7 +871,7 @@ index 00000000..66954c3a
 +                masks = masks_for_window(self.m, drafts, self.vocab.cut_ids)
 +            except Exception as e:                        # 1-5: rollback or matcher failure - drop the mask, log it
 +                self.failed = str(e).splitlines()[0][:160] or "mask lookahead failed"
-+                note_once(f"constrained decoding: gave the mask up in a turn ({self.failed}); "
++                note_once(f"constrained decoding: gave the mask up in a turn (mask_runtime_failed); "
 +                          "the turn is validated after")
 +            else:
 +                self.masked += len(masks)
@@ -926,7 +927,7 @@ index 00000000..66954c3a
 +        if not self.m.consume_token(t):
 +            self.failed = self.m.get_error() or f"token {t} is outside the grammar"
 +            why = (self.failed.strip().splitlines() or ["?"])[0][:160]
-+            note_once(f"constrained decoding: gave the mask up in a turn ({why}); the turn is validated after")
++            note_once(f"constrained decoding: gave the mask up in a turn (mask_runtime_failed); the turn is validated after")
 +            return
 +        if self.name_enum and self.tool_call is not None and t == self.tool_call:
 +            self.await_name = True          # the tag sat in the grammar and is consumed: the name is next
@@ -1206,7 +1207,7 @@ index 00000000..66954c3a
 +                return
 diff --git a/serve/fake_mask_engine.py b/serve/fake_mask_engine.py
 new file mode 100644
-index 00000000..858eae7e
+index 000000000..858eae7e2
 --- /dev/null
 +++ b/serve/fake_mask_engine.py
 @@ -0,0 +1,89 @@
@@ -1299,8 +1300,139 @@ index 00000000..858eae7e
 +
 +if __name__ == "__main__":
 +    sys.exit(main())
+diff --git a/serve/format_trace.py b/serve/format_trace.py
+new file mode 100644
+index 000000000..debf1f6b9
+--- /dev/null
++++ b/serve/format_trace.py
+@@ -0,0 +1,125 @@
++"""Request-local structured-output facts; never log request or compiler contents."""
++import json
++import uuid
++
++
++def requested_format(path, request):
++    value = request.get("response_format")
++    if path == "/v1/responses":
++        text = request.get("text")
++        value = text.get("format") if isinstance(text, dict) else None
++    elif path != "/v1/chat/completions":
++        value = None
++    kind = value.get("type") if isinstance(value, dict) else None
++    return kind if kind in ("json_object", "json_schema", "lark") else None
++
++
++class FormatTrace:
++    def __init__(self, path, request, lock):
++        self.lock = lock
++        self.record = None
++        self.finished = False
++        kind = requested_format(path, request)
++        self.facts = {"id": uuid.uuid4().hex[:12], "response_format": kind,
++                      "constrained": None if kind else False,
++                      "constraint_status": "pending" if kind else "not_requested",
++                      "constraint_reason": None, "constraint_used": False,
++                      "constraint_fallback": False, "tool_mask_used": False,
++                      "validation_mode": "pending" if kind else "none"}
++
++    def attach(self, record):
++        self.record = record
++        self.update()
++
++    def update(self, **facts):
++        with self.lock:
++            self.facts.update(facts)
++            if self.record is not None:
++                self.record.update(self.facts)
++
++    def state(self, status, reason=None):
++        self.update(constrained=status == "active", constraint_status=status,
++                    constraint_reason=reason)
++
++    def fallback(self, reason):
++        self.update(constraint_fallback=True)
++        self.state("fallback", reason)
++        if self.facts["response_format"]:
++            self.log("warning")
++
++    def log(self, level):
++        print("[strata] structured_output " + json.dumps({"level": level, **self.facts},
++                                                       sort_keys=True), flush=True)
++
++    def finish(self):
++        if self.finished:
++            return
++        self.finished = True
++        if self.facts["constraint_status"] == "pending":
++            self.state("not_evaluated", "generation_not_reached")
++        if self.facts["response_format"]:
++            self.log("info")
++
++
++class TracedConstraint:
++    """Observe the existing protocol without changing masks or generation decisions."""
++    def __init__(self, constraint, trace):
++        self.constraint = constraint
++        self.trace = trace
++        self.json = constraint.inner if hasattr(constraint, "inner") else constraint
++        self.tool = hasattr(constraint, "inner")
++        self.json_row = False
++        self.tool_row = False
++
++    def __getattr__(self, name):
++        return getattr(self.constraint, name)
++
++    @property
++    def __class__(self):
++        return self.constraint.__class__
++
++    def _state(self):
++        if self.json is None:
++            return
++        failed = self.json.failed
++        if failed == "tool call":
++            self.trace.state("tool_call", "tool_turn_not_json_answer")
++        elif failed or self.json.m.is_error():
++            if not self.trace.facts["constraint_fallback"]:
++                self.trace.fallback("mask_runtime_failed")
++        elif not self.json.armed:
++            self.trace.state("waiting", "thinking")
++        else:
++            self.trace.state("active") if self.json_row else self.trace.state("prepared", "awaiting_mask_exchange")
++
++    def reply(self, drafts=None):
++        try:
++            result = self.constraint.reply(drafts=drafts)
++        except Exception:
++            self.trace.fallback("mask_runtime_failed")
++            raise
++        masked = result.startswith(("MK ", "MKN "))
++        self.json_row = bool(masked and self.json is not None and self.json.active())
++        self.tool_row = masked and self.tool
++        self._state()
++        if self.json_row:
++            self.trace.state("active")
++        return result
++
++    def feed(self, token):
++        if self.json_row:
++            self.trace.update(constraint_used=True)
++        if self.tool_row:
++            self.trace.update(tool_mask_used=True)
++        self.constraint.feed(token)
++        self._state()
++
++    def observe(self, tokens):
++        # Prompt-side continuation is not emitted model output.
++        self.constraint.observe(tokens)
++        self._state()
++
++    def mock_replay(self, *args, **kwargs):
++        # MockEngine has no native MQ exchange; do not claim native mask use.
++        yield from self.constraint.mock_replay(*args, **kwargs)
++        self._state()
 diff --git a/serve/responses.py b/serve/responses.py
-index d5ea4cd0..6b638b95 100644
+index d5ea4cd00..6b638b95b 100644
 --- a/serve/responses.py
 +++ b/serve/responses.py
 @@ -32,6 +32,12 @@ from serve.frontend import Event, _late_system_to_user, _parts_of, effort_kwargs
@@ -1358,18 +1490,20 @@ index d5ea4cd0..6b638b95 100644
      if choice == "none":
          return None, names, skipped
 diff --git a/serve/server.py b/serve/server.py
-index 01b76471..e05943ef 100644
+index 01b764714..3f3e65303 100644
 --- a/serve/server.py
 +++ b/serve/server.py
-@@ -84,6 +84,7 @@ from serve import launch_identity  # noqa: E402
+@@ -83,7 +83,9 @@ from serve import owner_guard  # noqa: E402
+ from serve import launch_identity  # noqa: E402
  from serve import logit_bias as bias_api  # noqa: E402
  from serve import lifeline  # noqa: E402
++from serve.format_trace import FormatTrace, TracedConstraint
  from serve.structured import StructuredOutputError, prepare_format, validated_json, extract_json  # noqa: E402
 +from serve import constrain  # noqa: E402   (constrained decoding: token masks, optional llguidance)
  from serve import responses as responses_api  # noqa: E402
  from serve.responses import ResponsesError, error_body as responses_error_body  # noqa: E402
  from serve import images as images_api  # noqa: E402
-@@ -415,12 +416,17 @@ class MockEngine:
+@@ -415,12 +417,17 @@ class MockEngine:
      def generate(self, ids, max_new, sampling, cancel, embeddings=None):
          self.last_prompt = list(ids)
          self.last_embeddings = embeddings
@@ -1387,7 +1521,7 @@ index 01b76471..e05943ef 100644
          for t in self.script[:max_new]:
              if cancel.is_set():
                  return
-@@ -1637,6 +1643,22 @@ class StrataEngine:
+@@ -1637,6 +1644,22 @@ class StrataEngine:
              if time.time() > deadline:
                  raise EngineDied("the engine did not answer the VRAM command")
  
@@ -1410,7 +1544,7 @@ index 01b76471..e05943ef 100644
      def pen_from_key(self, orig_len: int, prompt_len: int) -> str:
          """` pen_from=N` for a leg that continues a request (prompt + what it generated): where the reply began, Strata's penalty window start. The all-cards split engine
          (sFNX) counts its penalty window over the last penalty_last_n tokens of the whole context, so the continued prompt gives it the same window and the engine refuses the
-@@ -2754,6 +2776,9 @@ class StrataEngine:
+@@ -2754,6 +2777,9 @@ class StrataEngine:
          rid_key = f" rid={rid}" if rid is not None else ""
          head = f"GENI {int(max_new)}{self.sampling_keys(sampling or {})}{rid_key} {embeddings}" if embeddings else \
              f"GEN {int(max_new)}{self.sampling_keys(sampling or {})}{rid_key}"
@@ -1420,7 +1554,7 @@ index 01b76471..e05943ef 100644
          if prefill_only:                                 # split serving (serve/split.py): read the prompt, make no token
              if embeddings or int(max_new) != 0:
                  raise ValueError("prefill_only is a text prompt and max_new 0")
-@@ -2811,13 +2836,21 @@ class StrataEngine:
+@@ -2811,13 +2837,21 @@ class StrataEngine:
                      raise EngineDied(f"the engine stopped unexpectedly (exit code {self.exit_code()})")
                  heard = time.monotonic()                  # any line is output: T, PP, RESUME, INFO ...
                  beat = heard
@@ -1442,7 +1576,7 @@ index 01b76471..e05943ef 100644
                      if want_lp:
                          # the engine writes the token and its `LP` line in one flush, so the line is
                          # here now; an engine without logprobs leaves the next line a normal one
-@@ -2882,6 +2915,9 @@ class StrataEngine:
+@@ -2882,6 +2916,9 @@ class StrataEngine:
                      except queue.Empty:
                          raise self._silent("the engine did not finish the request after it was stopped (STOP) "
                                             f"within {allow:.0f} s") from None
@@ -1452,7 +1586,7 @@ index 01b76471..e05943ef 100644
                      if line is None or line.startswith("ERR"):
                          break
                      if line.startswith("DONE"):
-@@ -4880,6 +4916,60 @@ class Service:
+@@ -4880,6 +4917,85 @@ class Service:
              self.prompts = PromptEncoder(tokenizer, keep=slots) if slots is not None and slots > 0 \
                  else PromptEncoder(tokenizer)
  
@@ -1462,12 +1596,22 @@ index 01b76471..e05943ef 100644
 +        the INFO key fall back to the prompt directive and the validation after the turn."""
 +        return bool(getattr(self.engine, "supports_mask", False)) and constrain.available()
 +
++    def _trace_constraint(self, sampling, constraint):
++        trace = getattr(getattr(self, "request_trace", None), "format", None)
++        if trace is not None:
++            constraint = TracedConstraint(constraint, trace)
++            constraint._state()
++        return {**(sampling or {}), constrain.KEY: constraint}
++
 +    def _with_constraint(self, sampling, tools, thinking, force=None):
 +        """Request-driven constraints: declared tools activate the persistent name guard;
 +        response_format/text.format activate JSON masking. Only an explicit
 +        STRATA_TOOL_MASK_STRICT=0 opts out of the additional name guard.
 +        The inherited JSON-only path retains its post-validation fallback."""
 +        fmt = constrain.format_of(sampling) if isinstance(sampling, dict) else None
++        trace = getattr(getattr(self, "request_trace", None), "format", None)
++        if trace is not None and fmt is not None:
++            trace.update(validation_mode=fmt["type"] if fmt["type"] in ("json_schema", "json_object") else "none")
 +        strict_tools = bool(tools) and os.environ.get("STRATA_TOOL_MASK_STRICT", "1") != "0"
 +        if strict_tools:
 +            if not getattr(self.engine, "supports_mask", False) or not constrain.available():
@@ -1482,20 +1626,33 @@ index 01b76471..e05943ef 100644
 +                raise ValueError("strict tool names must be unique ASCII identifiers")
 +            inner = None
 +            if fmt is not None and force is None:
-+                inner = constrain.Constraint(vocab, constrain.grammar(fmt, True, vocab), armed=not thinking)
++                try:
++                    inner = constrain.Constraint(vocab, constrain.grammar(fmt, True, vocab), armed=not thinking)
++                except Exception:
++                    if trace is not None:
++                        trace.state("error", "grammar_unavailable")
++                    raise ValueError("JSON schema grammar could not be prepared in strict tool mode") from None
++            elif fmt is not None and trace is not None:
++                trace.state("tool_call", "forced_tool_call")
 +            guard = constrain.ToolNameConstraint(vocab, names, inner=inner)
 +            if force is not None:
 +                guard.observe(self.tok.encode(self.force_text(force), parse_special=True))
-+            return {**(sampling or {}), constrain.KEY: guard}
++            return self._trace_constraint(sampling, guard)
 +        if fmt is None or force is not None:
++            if trace is not None and fmt is not None:
++                trace.state("tool_call", "forced_tool_call")
 +            # a forced tool_choice appends the call's opening tag to the prompt; the grammar starts at that
 +            # tag and would wait for one that is already there - the directive and the validation stand in
 +            return sampling
 +        if not getattr(self.engine, "supports_mask", False):
++            if trace is not None:
++                trace.fallback("engine_without_mask")
 +            constrain.note_once("constrained decoding off: the engine does not take token masks (an engine with "
 +                                "token_mask=1 or 2 in its INFO line is needed); JSON is validated after the turn")
 +            return sampling
 +        if not constrain.available():
++            if trace is not None:
++                trace.fallback("llguidance_missing")
 +            constrain.note_once("constrained decoding off: python -m pip install llguidance to turn it on; JSON is "
 +                                "validated after the turn")
 +            return sampling
@@ -1506,14 +1663,33 @@ index 01b76471..e05943ef 100644
 +            c = constrain.Constraint(vocab, constrain.grammar(fmt, bool(tools), vocab),
 +                                     armed=not thinking)
 +        except Exception as e:                           # noqa: BLE001 - an unsupported schema keyword, a vocab problem
-+            constrain.note_once(f"constrained decoding off for a request: {str(e).splitlines()[0][:200]}")
++            if trace is not None:
++                trace.fallback("grammar_unavailable")
++            constrain.note_once("constrained decoding off for a request: grammar unavailable; post-validation remains required")
 +            return sampling
 +        constrain.note_once("constrained decoding on: JSON answers are masked token by token (llguidance)")
-+        return {**sampling, constrain.KEY: c}
++        return self._trace_constraint(sampling, c)
      def set_family(self, family: str | None) -> None:
          """A family whose text differs from the Qwen form this server was written for (DeepSeek-V4.1: its own end
          token, DSML tool calls, reasoning-effort words).  The others keep the defaults."""
-@@ -5756,7 +5846,9 @@ class Service:
+@@ -5609,6 +5725,8 @@ class Service:
+ 
+     def begin_request(self, path, req):
+         """#332: a monitor record for this request, or None when the monitor is off (nothing is kept then)."""
++        format_trace = FormatTrace(path, req, self.status_lock)
++        self.request_trace.format = format_trace
+         if not self.api_monitor:
+             return None
+         raw = json.dumps(req, ensure_ascii=False, indent=2)
+@@ -5622,6 +5740,7 @@ class Service:
+                   "_clock": time.perf_counter()}
+         with self.status_lock:
+             self.api_requests.append(record)
++        format_trace.attach(record)
+         self.request_trace.record = record
+         return record
+ 
+@@ -5756,7 +5875,9 @@ class Service:
              "service": "strata", "model": self.model,
              "loaded": self.loaded(), "auto_load": hasattr(self.engine, "restart"),
              "structured_output": {"formats": ["json_object", "json_schema"], "method": "prompt_and_validate",
@@ -1524,7 +1700,7 @@ index 01b76471..e05943ef 100644
              "engine": (getattr(self.engine, "info", {}) or {}).get("version"),
              "started": int(self.started_at), "uptime_s": int(time.time() - self.started_at),
              "cache_max_tokens": ctx,
-@@ -6256,7 +6348,8 @@ class Service:
+@@ -6256,7 +6377,8 @@ class Service:
                  out.append(ev)
              return out
          opening = []                                    # without thinking the prompt ends with the forced opening:
@@ -1534,15 +1710,28 @@ index 01b76471..e05943ef 100644
              opening, force = parser.feed(force), None
          tail = ""                                       # the last characters written (the newlines before a call)
          answered, close_retried = False, False          # #1053: content or a call came out; the thinking was closed
-@@ -6374,6 +6467,7 @@ class Service:
+@@ -6284,7 +6406,8 @@ class Service:
+         par = bool(getattr(self.engine, "batch", 0))
+         st = {} if par else self.status
+         rate = collections.deque(maxlen=32) if par else self.rate
+-        request_id = uuid.uuid4().hex[:12]
++        format_trace = getattr(self.request_trace, "format", None)
++        request_id = format_trace.facts["id"] if format_trace else uuid.uuid4().hex[:12]
+         setattr(cancel, "_strata_request_id", request_id)
+         deadline = time.monotonic() + self.queue_timeout_s if self.queue_timeout_s is not None else None
+         if deadline is not None:
+@@ -6374,6 +6497,10 @@ class Service:
                      prompt, thought = ids, 0            # thought: the reasoning tokens so far (the budget's count)
                      for ev in opening:
                          yield "event", ev
 +                    sampling = self._with_constraint(sampling, tools, thinking, force=forced)   # serve/constrain.py (or unchanged)
++                    format_trace = getattr(self.request_trace, "format", None)
++                    if emb and format_trace is not None and format_trace.facts["response_format"]:
++                        format_trace.fallback("image_embeddings_without_mask")
                      while True:
                          segment_before = getattr(self.engine, "last", None)
                          segments_before = len(segments)     # (#879: a pass sent again leaves no segment)
-@@ -6557,6 +6651,8 @@ class Service:
+@@ -6557,6 +6684,8 @@ class Service:
                                      for ev in evs:
                                          yield "event", ev
                                  prompt = prompt + seg + extra
@@ -1551,7 +1740,7 @@ index 01b76471..e05943ef 100644
                                  finish = "length"
                                  continue
                          if not (wrap or opens) or cancel.is_set():
-@@ -6590,6 +6686,8 @@ class Service:
+@@ -6590,6 +6719,8 @@ class Service:
                              finish = "stop"
                              break
                          prompt = prompt + seg + extra
@@ -1560,7 +1749,7 @@ index 01b76471..e05943ef 100644
                      if cancel.is_set():
                          finish = "cancel"
                      elif looped:
-@@ -7342,6 +7440,12 @@ def structured_chunks(chunks, validator):
+@@ -7342,6 +7473,12 @@ def structured_chunks(chunks, validator):
                  yield chunk if progress else None
          result = openai_collect(buffered)
          choice = result["choices"][0]
@@ -1573,7 +1762,18 @@ index 01b76471..e05943ef 100644
          content = validated_json(choice["message"]["content"], validator, choice["finish_reason"])
          # logprobs: the entries spell what the model wrote, which this function replaces with the
          # canonical JSON.  `_structured_logprobs` gives back the form the tokens spell, or None.
-@@ -8589,8 +8693,12 @@ def make_handler(svc: Service):
+@@ -8347,6 +8484,10 @@ def make_handler(svc: Service):
+                         record["finished_at"] = time.time()
+                         record["state"] = "error" if record.get("error") else record.get("outcome", "completed")
+                     svc.request_trace.record = None
++                format_trace = getattr(svc.request_trace, "format", None)
++                if format_trace is not None:
++                    format_trace.finish()
++                    svc.request_trace.format = None
+ 
+         def _images(self, req):
+             """POST /v1/images/generations (serve/images.py): one sd-cli job in the GPU's turn."""
+@@ -8589,8 +8730,12 @@ def make_handler(svc: Service):
              if tool_choice_of(req.get("tool_choice"))[0] == "none":   # as the Responses route: no tools are offered
                  tools = None
              force = svc.force_text(forced_call(req.get("tool_choice"), tools))      # a bad value is a 400 before anything is sent
@@ -1589,9 +1789,18 @@ index 01b76471..e05943ef 100644
              svc.load()
              max_req = max_new = int(req.get("max_completion_tokens") or req.get("max_tokens") or 0)   # 0/-1: the rest
 diff --git a/serve/structured.py b/serve/structured.py
-index 1809a0c3..02fbe86d 100644
+index 1809a0c35..2ecc93032 100644
 --- a/serve/structured.py
 +++ b/serve/structured.py
+@@ -86,7 +86,7 @@ def jsonschema_modules():
+             except ImportError:
+                 _jsonschema = False
+                 print('[strata] response_format json_schema: the Python package jsonschema is not installed, so '
+-                      'answers are only checked to be one JSON object (python -m pip install "jsonschema>=4.23,<5")',
++                      'json_schema requests are rejected (python -m pip install "jsonschema>=4.23,<5")',
+                       flush=True)
+         return _jsonschema or None
+ 
 @@ -128,6 +128,14 @@ def prepare_format(response_format, messages, with_tools=False):
      kind = response_format.get("type")
      if kind == "text":
@@ -1607,9 +1816,27 @@ index 1809a0c3..02fbe86d 100644
      if kind == "json_object":
          schema = {"type": "object"}
          modules = None                 # the standard library is enough for "one JSON object"
+@@ -144,6 +152,8 @@ def prepare_format(response_format, messages, with_tools=False):
+             raise ValueError("response_format schema must accept only JSON objects at its root "
+                              "(type object, or anyOf/oneOf of object schemas)")
+         modules = jsonschema_modules()
++        if modules is None:
++            raise ValueError("json_schema requires the jsonschema package for full response validation")
+     else:
+         raise ValueError("response_format.type must be text, json_object or json_schema")
+ 
+@@ -170,7 +180,7 @@ def prepare_format(response_format, messages, with_tools=False):
+             cls.check_schema(schema)
+             validator = cls(schema, registry=Registry(retrieve=no_remote))
+         except SchemaError as exc:
+-            raise ValueError(f"invalid response_format schema: {exc.message}") from exc
++            raise ValueError("invalid response_format schema") from None
+     directive = ("OUTPUT FORMAT REQUIREMENT: Return exactly one JSON object matching the JSON Schema below. "
+                  "No Markdown, headings, code fences, commentary, or text outside the JSON. "
+                  "Use every required field, correct types, and only allowed fields. "
 diff --git a/serve/test_constrain.py b/serve/test_constrain.py
 new file mode 100644
-index 00000000..d91b9ef3
+index 000000000..d91b9ef3a
 --- /dev/null
 +++ b/serve/test_constrain.py
 @@ -0,0 +1,971 @@
@@ -2585,7 +2812,7 @@ index 00000000..d91b9ef3
 +if __name__ == "__main__":
 +    unittest.main()
 diff --git a/serve/test_ds_parallel.py b/serve/test_ds_parallel.py
-index 627d30c1..f4041897 100644
+index 627d30c1e..f40418972 100644
 --- a/serve/test_ds_parallel.py
 +++ b/serve/test_ds_parallel.py
 @@ -81,7 +81,7 @@ while True:
@@ -2612,8 +2839,167 @@ index 627d30c1..f4041897 100644
      def test_chat_requests_run_at_once(self):
          self.start(2)
          tok = ByteTokenizer()
+diff --git a/serve/test_format_trace.py b/serve/test_format_trace.py
+new file mode 100644
+index 000000000..ad87bdd62
+--- /dev/null
++++ b/serve/test_format_trace.py
+@@ -0,0 +1,153 @@
++"""Schema enforcement and request-local evidence, without customer data or a GPU."""
++import contextlib
++import io
++import json
++import threading
++import unittest
++from concurrent.futures import ThreadPoolExecutor
++from pathlib import Path
++from unittest import mock
++
++from serve import constrain as C, structured
++from serve.format_trace import FormatTrace, TracedConstraint, requested_format
++from serve.frontend import ChatTemplate
++from serve.server import ByteTokenizer, MockEngine, Service
++from serve.test_monitor import Monitor
++
++
++SCHEMA = {"type": "object", "properties": {"n": {"type": "integer"}},
++          "required": ["n"], "additionalProperties": False}
++FMT = {"type": "json_schema", "json_schema": {"name": "synthetic", "schema": SCHEMA}}
++
++
++class Trace(unittest.TestCase):
++    def setUp(self):
++        self.tok = ByteTokenizer()
++        self.svc = Service(MockEngine(self.tok, "{}", max_context=4096), self.tok,
++                           ChatTemplate(Path(__file__).parent / "chat_template.jinja"))
++        self.svc.engine.supports_mask = True
++
++    def begin(self, request=None):
++        self.svc.begin_request("/v1/chat/completions", request or {"response_format": FMT})
++        return self.svc.request_trace.format
++
++    def test_api_format_selection(self):
++        for kind in ("json_schema", "json_object", "text"):
++            req = {"text": {"format": {"type": kind}}, "response_format": {"type": "lark"}}
++            self.assertEqual(requested_format("/v1/responses", req), None if kind == "text" else kind)
++        self.assertIsNone(requested_format("/v1/messages", {"response_format": FMT}))
++        self.assertIsNone(requested_format("/v1/responses", {"text": []}))
++
++    def test_monitor_off_still_logs_correlated_summary_without_content(self):
++        secret = "SYNTHETIC_SCHEMA_CONTENT"
++        self.assertIsNone(self.svc.begin_request("/v1/responses", {
++            "input": secret, "text": {"format": {"type": "json_schema", "name": secret}}}))
++        trace = self.svc.request_trace.format
++        with contextlib.redirect_stdout(io.StringIO()) as out:
++            trace.finish()
++            trace.finish()
++        self.assertEqual(len(out.getvalue().splitlines()), 1)
++        self.assertIn(trace.facts["id"], out.getvalue())
++        self.assertNotIn(secret, out.getvalue())
++        self.assertEqual(trace.facts["constraint_status"], "not_evaluated")
++
++    def test_parallel_requests_keep_trace_and_monitor_ids_isolated(self):
++        self.svc.api_monitor = True
++        barrier = threading.Barrier(8)
++        def run(_):
++            record = self.svc.begin_request("/v1/chat/completions", {"response_format": FMT})
++            trace = self.svc.request_trace.format
++            barrier.wait()
++            self.assertIs(trace, self.svc.request_trace.format)
++            self.assertEqual(record["id"], trace.facts["id"])
++            return record["id"]
++        with ThreadPoolExecutor(max_workers=8) as pool:
++            self.assertEqual(len(set(pool.map(run, range(8)))), 8)
++
++    def test_protocol_use_and_runtime_fallback(self):
++        trace = self.begin()
++        c = self.svc._with_constraint({"response_format": FMT}, None, False)[C.KEY]
++        self.assertFalse(trace.facts["constraint_used"])
++        self.assertTrue(c.reply().startswith("MK "))
++        self.assertFalse(trace.facts["constraint_used"])
++        c.feed(ord("{"))
++        self.assertTrue(trace.facts["constraint_used"])
++        c.reply()
++        with contextlib.redirect_stdout(io.StringIO()) as out:
++            c.feed(ord("X"))
++            self.assertEqual(c.reply(), "MF")
++        self.assertTrue(trace.facts["constraint_fallback"])
++        self.assertEqual(trace.facts["constraint_reason"], "mask_runtime_failed")
++        self.assertIn('"level": "warning"', out.getvalue())
++
++    def test_thinking_is_not_schema_enforcement(self):
++        trace = self.begin()
++        c = self.svc._with_constraint({"response_format": FMT}, None, True)[C.KEY]
++        self.assertTrue(c.reply().startswith("MF"))
++        self.assertEqual(trace.facts["constraint_status"], "waiting")
++        c.observe(self.tok.encode("</think>", parse_special=True))
++        self.assertTrue(c.reply().startswith("MK "))
++        self.assertFalse(trace.facts["constraint_used"])
++
++    def test_tool_name_mask_is_distinct_from_json_mask(self):
++        trace = self.begin()
++        tools = [{"name": "synthetic", "parameters": {"type": "object"}}]
++        c = self.svc._with_constraint({"response_format": FMT}, tools, True)[C.KEY]
++        self.assertIsInstance(c, C.ToolNameConstraint)
++        c.reply()
++        c.feed(ord("a"))
++        self.assertTrue(trace.facts["tool_mask_used"])
++        self.assertFalse(trace.facts["constraint_used"])
++        self.assertEqual(trace.facts["constraint_status"], "waiting")
++
++    def test_missing_engine_or_library_is_visible(self):
++        for reason in ("engine_without_mask", "llguidance_missing"):
++            trace = self.begin()
++            self.svc.engine.supports_mask = reason != "engine_without_mask"
++            with mock.patch.object(C, "available", return_value=reason != "llguidance_missing"):
++                result = self.svc._with_constraint({"response_format": FMT}, None, False)
++            self.assertNotIn(C.KEY, result)
++            self.assertEqual(trace.facts["constraint_reason"], reason)
++
++    def test_unsupported_valid_schema_has_full_postvalidation(self):
++        schema = {"type": "object", "properties": {"values": {
++            "type": "array", "items": {"type": "integer"}, "uniqueItems": True}}, "required": ["values"]}
++        fmt = {"type": "json_schema", "json_schema": {"name": "synthetic", "schema": schema}}
++        trace = self.begin({"response_format": fmt})
++        result = self.svc._with_constraint({"response_format": fmt}, None, False)
++        self.assertNotIn(C.KEY, result)
++        self.assertEqual(trace.facts["constraint_reason"], "grammar_unavailable")
++        _, validator = structured.prepare_format(fmt, [])
++        with self.assertRaises(structured.StructuredOutputError):
++            structured.validated_json('{"values":[1,1]}', validator, "stop")
++        self.assertEqual(structured.validated_json('{"values":[1,2]}', validator, "stop"), '{"values":[1,2]}')
++
++    def test_raw_compiler_error_never_enters_new_logs(self):
++        self.begin()
++        with mock.patch.object(C, "grammar", side_effect=ValueError("SYNTHETIC_PRIVATE_SCHEMA")):
++            with contextlib.redirect_stdout(io.StringIO()) as out:
++                self.svc._with_constraint({"response_format": FMT}, None, False)
++                self.svc.request_trace.format.finish()
++        self.assertNotIn("SYNTHETIC_PRIVATE_SCHEMA", out.getvalue())
++
++
++class HTTPFormatMonitor(Monitor):
++    def test_responses_format_and_summary(self):
++        self.engine.script = self.tok.encode('{"n":1}<|im_end|>', parse_special=True)
++        for kind in ("json_object", "json_schema", "text", None):
++            body = {"model": "synthetic", "input": "Return JSON", "max_output_tokens": 64, "reasoning": {"effort": "none"}}
++            if kind:
++                body["text"] = {"format": {"type": kind}}
++                if kind == "json_schema":
++                    body["text"]["format"].update(name="synthetic", schema=SCHEMA)
++            code, result = self.request("/v1/responses", body)
++            self.assertEqual(code, 200, result)
++            record = self.svc.api_requests[-1]
++            self.assertEqual(record["response_format"], kind if kind not in (None, "text") else None)
++            if kind in ("json_object", "json_schema"):
++                self.assertEqual(record["validation_mode"], kind)
++                self.assertEqual(record["constraint_reason"], "engine_without_mask")
++
++
++if __name__ == "__main__":
++    unittest.main()
 diff --git a/serve/test_server.py b/serve/test_server.py
-index 83059a77..01b46b22 100644
+index 83059a77c..01b46b22b 100644
 --- a/serve/test_server.py
 +++ b/serve/test_server.py
 @@ -1989,8 +1989,8 @@ class GpuChoice(unittest.TestCase):
@@ -2628,10 +3014,33 @@ index 83059a77..01b46b22 100644
          plain = child_env({"backend": "hip"})
          self.assertEqual(plain.get("HIP_VISIBLE_DEVICES"), os.environ.get("HIP_VISIBLE_DEVICES"))
 diff --git a/serve/test_structured.py b/serve/test_structured.py
-index f0e2c74a..18714064 100644
+index f0e2c74ae..cc0f9fa97 100644
 --- a/serve/test_structured.py
 +++ b/serve/test_structured.py
-@@ -244,6 +244,50 @@ class Structured(unittest.TestCase):
+@@ -181,16 +181,14 @@ class Structured(unittest.TestCase):
+             self.assertEqual(self.request("/v1/chat/completions", [])[0], 400)
+             load.assert_not_called()
+ 
+-    def test_without_jsonschema_an_object_is_still_required(self):
+-        # jsonschema is optional: without it json_schema answers are checked to be one JSON object, json_object
+-        # never needs it, and nothing is imported at server start
++    def test_without_jsonschema_schema_requests_are_rejected(self):
+         with mock.patch.object(structured, "_jsonschema", False):
+-            self.assertEqual(self.chat()[0], 200)
+-            for script in ("## Film Plan - Photobooth", "[1, 2]"):
+-                code, reply = self.chat(script)
+-                self.assertEqual(code, 502, script)
+-                self.assertEqual(reply["error"]["code"], "structured_output_failed")
++            code, reply = self.chat()
++            self.assertEqual(code, 400)
++            self.assertIn("requires the jsonschema package", reply["error"]["message"])
+             self.assertEqual(self.chat('{"answer":4}', response_format={"type": "json_object"})[0], 200)
++            for script in ("not JSON", "[1, 2]"):
++                self.assertEqual(self.chat(script, response_format={"type": "json_object"})[0], 502)
+ 
+     def test_root_unions_of_object_shapes_are_accepted(self):
+         # A root anyOf of object shapes (sent by apps written against llama.cpp's grammar path) still means
+@@ -244,6 +242,50 @@ class Structured(unittest.TestCase):
          r = subprocess.run([sys.executable, "-c", code], cwd=str(Path(__file__).resolve().parents[1]))
          self.assertEqual(r.returncode, 0)
  
@@ -2684,7 +3093,7 @@ index f0e2c74a..18714064 100644
      unittest.main()
 diff --git a/serve/test_tool_name_constraint.py b/serve/test_tool_name_constraint.py
 new file mode 100644
-index 00000000..883d2826
+index 000000000..883d28266
 --- /dev/null
 +++ b/serve/test_tool_name_constraint.py
 @@ -0,0 +1,349 @@
@@ -3037,8 +3446,34 @@ index 00000000..883d2826
 +
 +if __name__ == '__main__':
 +    unittest.main()
+diff --git a/serve/web/monitor.html b/serve/web/monitor.html
+index 439c7e161..7f517ada9 100644
+--- a/serve/web/monitor.html
++++ b/serve/web/monitor.html
+@@ -29,7 +29,7 @@ header{height:70px;padding:0 32px;display:flex;align-items:center;justify-conten
+ <div class="workspace"><div id="requests" class="requests" aria-label="Request list"></div><div class="detail">
+ <div id="no-selection" class="empty"><strong>Inspect a request</strong>Select a request to see its input, output, and timings.</div>
+ <div id="selection" hidden><div class="row"><div id="detail-title" class="detail-title"></div><span id="detail-status" class="tag"></span></div><div id="detail-time" class="small"></div>
+-<div class="facts"><div class="fact"><span>Wall-clock</span><b id="detail-wall">—</b></div><div class="fact"><span>Model load</span><b id="detail-load">—</b></div><div class="fact"><span>Queue wait</span><b id="detail-queue">—</b></div><div class="fact"><span>First token</span><b id="detail-first">—</b></div><div class="fact"><span>Prompt tokens</span><b id="detail-prompt">—</b></div><div class="fact"><span>Output tokens</span><b id="detail-tokens">—</b></div><div class="fact"><span>Decode speed</span><b id="detail-speed">—</b></div><div class="fact"><span>Response format</span><b id="detail-format">—</b></div></div>
++<div class="facts"><div class="fact"><span>Wall-clock</span><b id="detail-wall">—</b></div><div class="fact"><span>Model load</span><b id="detail-load">—</b></div><div class="fact"><span>Queue wait</span><b id="detail-queue">—</b></div><div class="fact"><span>First token</span><b id="detail-first">—</b></div><div class="fact"><span>Prompt tokens</span><b id="detail-prompt">—</b></div><div class="fact"><span>Output tokens</span><b id="detail-tokens">—</b></div><div class="fact"><span>Decode speed</span><b id="detail-speed">—</b></div><div class="fact"><span>Response format</span><b id="detail-format">—</b></div><div class="fact"><span>JSON mask</span><b id="detail-constraint">—</b></div><div class="fact"><span>Validation</span><b id="detail-validation">—</b></div></div>
+ <div id="detail-error" class="detail-error" hidden></div><div class="tabs" role="tablist" aria-label="Request content"><button role="tab" data-pane="input" aria-selected="true">Input</button><button role="tab" data-pane="output" aria-selected="false">Output</button><button role="tab" data-pane="reasoning" aria-selected="false">Reasoning</button><button role="tab" data-pane="response" aria-selected="false">API response</button><button id="copy">Copy</button></div>
+ <div id="content-note" class="small" style="margin-top:10px"></div><pre id="content" role="tabpanel" aria-label="Request content"></pre></div>
+ </div></div></section>
+diff --git a/serve/web/monitor.js b/serve/web/monitor.js
+index 59aa9ad4b..2b3a25740 100644
+--- a/serve/web/monitor.js
++++ b/serve/web/monitor.js
+@@ -81,6 +81,8 @@ async function showDetail() {
+   text("detail-prompt", value.usage?.prompt_tokens ?? value.usage?.input_tokens ?? "—");
+   text("detail-tokens", value.usage?.completion_tokens ?? value.usage?.output_tokens ?? "—");
+   text("detail-speed", speed(value.timings?.predicted_per_second)); text("detail-format", value.response_format || "text");
++  text("detail-constraint", `${value.constraint_status || "unknown"}${value.constraint_reason ? " · " + value.constraint_reason : ""}${value.constraint_used ? " · used" : ""}${value.constraint_fallback ? " · fallback occurred" : ""}`);
++  text("detail-validation", value.validation_mode || "unknown");
+   $("detail-error").hidden = !value.error; text("detail-error", value.error?.message || ""); content();
+ }
+ async function refresh() {
 diff --git a/setup.py b/setup.py
-index 26b6661e..a7177f01 100644
+index 26b6661ed..a7177f013 100644
 --- a/setup.py
 +++ b/setup.py
 @@ -271,7 +271,8 @@ ENGINE12_DIR = "engine-cuda12"
@@ -3052,7 +3487,7 @@ index 26b6661e..a7177f01 100644
  BUILD_PACKAGES = ["cmake", "ninja"]
  BUILD_REQUIREMENTS = ROOT / "requirements-build.txt"
 diff --git a/src/core/verify.cpp b/src/core/verify.cpp
-index 47977c15..5e860aba 100644
+index 47977c15b..5e860aba9 100644
 --- a/src/core/verify.cpp
 +++ b/src/core/verify.cpp
 @@ -13,6 +13,7 @@
@@ -3161,7 +3596,7 @@ index 47977c15..5e860aba 100644
      if (measure) {
          for (int t = 0; t < T; ++t)
 diff --git a/src/program/generate.cpp b/src/program/generate.cpp
-index bfe8374b..aa587d90 100644
+index bfe8374ba..aa587d900 100644
 --- a/src/program/generate.cpp
 +++ b/src/program/generate.cpp
 @@ -185,6 +185,7 @@ bool draft_vocab_whole_head();       // STRATA_METAL_DRAFT_VOCAB=full
@@ -3353,7 +3788,7 @@ index bfe8374b..aa587d90 100644
                  // a prompt stopped halfway leaves the session somewhere between two chunks: nothing to continue from
                  // (the checkpoints taken while reading it are still good)
 diff --git a/strata_cli/launch/screens.py b/strata_cli/launch/screens.py
-index 25104df4..775d951c 100644
+index 25104df46..775d951c4 100644
 --- a/strata_cli/launch/screens.py
 +++ b/strata_cli/launch/screens.py
 @@ -1673,7 +1673,19 @@ class SaveScreen(Base):
@@ -3397,7 +3832,7 @@ index 25104df4..775d951c 100644
              self._compact = compact
              self.call_after_refresh(self.paint)
 diff --git a/sycl/include/strata/core/verify.hpp b/sycl/include/strata/core/verify.hpp
-index d17b4480..2d2b5cba 100644
+index d17b4480b..2d2b5cbab 100644
 --- a/sycl/include/strata/core/verify.hpp
 +++ b/sycl/include/strata/core/verify.hpp
 @@ -116,6 +116,17 @@ public:
@@ -3419,7 +3854,7 @@ index d17b4480..2d2b5cba 100644
      /// LAYER SPLIT (multi-GPU): this verifier runs layers [layer_begin, layer_end) of every window.  A stage that
      /// does not start at layer 0 takes its residual from `handoff_in` instead of embedding the tokens; a stage that
 diff --git a/sycl/src/core/verify.cpp b/sycl/src/core/verify.cpp
-index 580f2842..4768be8a 100644
+index 580f28421..4768be8ac 100644
 --- a/sycl/src/core/verify.cpp
 +++ b/sycl/src/core/verify.cpp
 @@ -8,6 +8,7 @@
@@ -3461,7 +3896,7 @@ index 580f2842..4768be8a 100644
      for (int t = 0; t < T; ++t) out[t] = ((volatile int32_t*) h_out_)[t];
      if (static const bool dbg = std::getenv("STRATA_DBG_NAN") != nullptr; dbg) {   // debug: the first non-finite head
 diff --git a/sycl/src/program/generate.cpp b/sycl/src/program/generate.cpp
-index 22114dd4..b3ad2ca8 100644
+index 22114dd47..b3ad2ca81 100644
 --- a/sycl/src/program/generate.cpp
 +++ b/sycl/src/program/generate.cpp
 @@ -127,6 +127,7 @@ namespace strata::prefill { void set_nonresident_share(double share); }   // SYC
@@ -3579,7 +4014,7 @@ index 22114dd4..b3ad2ca8 100644
                      std::printf("ERR %s\n", err.c_str());
                      return 1;
 diff --git a/tests/desktop/test_tester_readme.py b/tests/desktop/test_tester_readme.py
-index a0d9fb6a..64a496b2 100644
+index a0d9fb6a7..64a496b2e 100644
 --- a/tests/desktop/test_tester_readme.py
 +++ b/tests/desktop/test_tester_readme.py
 @@ -1,5 +1,6 @@
@@ -3599,7 +4034,7 @@ index a0d9fb6a..64a496b2 100644
          run("--verify", self.out, "--files-dir", self.files)
  
 diff --git a/tests/terminal/launch_support.py b/tests/terminal/launch_support.py
-index 6e4dbe22..9962d315 100644
+index 6e4dbe225..9962d315e 100644
 --- a/tests/terminal/launch_support.py
 +++ b/tests/terminal/launch_support.py
 @@ -25,6 +25,9 @@ class Home:
@@ -3622,7 +4057,7 @@ index 6e4dbe22..9962d315 100644
          self.patch = mock.patch.dict(os.environ, self.env)
  
 diff --git a/tests/terminal/test_bench_stop.py b/tests/terminal/test_bench_stop.py
-index 5419e480..b2569af4 100644
+index 5419e4808..b2569af48 100644
 --- a/tests/terminal/test_bench_stop.py
 +++ b/tests/terminal/test_bench_stop.py
 @@ -36,11 +36,38 @@ def alive(pid: int) -> bool:
@@ -3666,7 +4101,7 @@ index 5419e480..b2569af4 100644
      def setUp(self):
          self.temp = tempfile.TemporaryDirectory(prefix="strata-benchstop-")
 diff --git a/tests/terminal/test_launch_dsv41.py b/tests/terminal/test_launch_dsv41.py
-index ce423c8f..f4c488d8 100644
+index ce423c8fe..f4c488d8e 100644
 --- a/tests/terminal/test_launch_dsv41.py
 +++ b/tests/terminal/test_launch_dsv41.py
 @@ -115,7 +115,9 @@ class LaunchDeepSeek(unittest.TestCase):
@@ -3681,7 +4116,7 @@ index ce423c8f..f4c488d8 100644
          self.assertIn("read from the SSD", out)
          self.assertIn("free disk space", out)
 diff --git a/tests/terminal/test_launch_tui.py b/tests/terminal/test_launch_tui.py
-index e0a299bd..76371114 100644
+index e0a299bdb..763711146 100644
 --- a/tests/terminal/test_launch_tui.py
 +++ b/tests/terminal/test_launch_tui.py
 @@ -96,6 +96,12 @@ class Base(unittest.TestCase):
@@ -3698,7 +4133,7 @@ index e0a299bd..76371114 100644
      def run_app(self, coro, ctx=None, auto_run=False):
          ctx = ctx or make_ctx()
 diff --git a/tests/terminal/test_launch_tui_walk.py b/tests/terminal/test_launch_tui_walk.py
-index fa8eab9e..582070af 100644
+index fa8eab9eb..582070af5 100644
 --- a/tests/terminal/test_launch_tui_walk.py
 +++ b/tests/terminal/test_launch_tui_walk.py
 @@ -54,7 +54,10 @@ class Walk(unittest.TestCase):
@@ -3714,7 +4149,7 @@ index fa8eab9e..582070af 100644
              self.addCleanup(p.stop)
  
 diff --git a/tests/terminal/test_sycl_package.py b/tests/terminal/test_sycl_package.py
-index 80d6f904..a24b639b 100644
+index 80d6f904a..a24b639bc 100644
 --- a/tests/terminal/test_sycl_package.py
 +++ b/tests/terminal/test_sycl_package.py
 @@ -56,7 +56,17 @@ class ArcChoice(unittest.TestCase):
@@ -3737,7 +4172,7 @@ index 80d6f904..a24b639b 100644
  
      def pick(self, hardware):
 diff --git a/tests/terminal/test_tuiqa_wizard.py b/tests/terminal/test_tuiqa_wizard.py
-index 8bcb1486..2733dc5d 100644
+index 8bcb14866..2733dc5d7 100644
 --- a/tests/terminal/test_tuiqa_wizard.py
 +++ b/tests/terminal/test_tuiqa_wizard.py
 @@ -42,6 +42,24 @@ class Base(unittest.TestCase):
@@ -3766,7 +4201,7 @@ index 8bcb1486..2733dc5d 100644
          async def case(app, pilot, ctx):
              await press(pilot, *("enter",) * 7, "n", "enter")
 diff --git a/tests/terminal/test_update_with_model_ds.py b/tests/terminal/test_update_with_model_ds.py
-index 36eece2d..f176367a 100644
+index 36eece2d2..f176367a2 100644
 --- a/tests/terminal/test_update_with_model_ds.py
 +++ b/tests/terminal/test_update_with_model_ds.py
 @@ -133,14 +133,21 @@ class DeepSeekWithAModel(Dsv41Engine):
@@ -3796,7 +4231,7 @@ index 36eece2d..f176367a 100644
          out = self.update(self.gate(nobody=True, allow_stop=True, start_again=True))         # (the stand-in is not stopped by the fake stop)
          self.assertEqual(out["exit_code"], 0, out)
 diff --git a/tools/test_docker_entrypoint.py b/tools/test_docker_entrypoint.py
-index 8ef4cda7..344418d7 100644
+index 8ef4cda72..344418d76 100644
 --- a/tools/test_docker_entrypoint.py
 +++ b/tools/test_docker_entrypoint.py
 @@ -200,8 +200,18 @@ class Entrypoint(unittest.TestCase):
@@ -3821,7 +4256,7 @@ index 8ef4cda7..344418d7 100644
          self.assertEqual((data / "models" / "t" / "f.gguf").read_text(), "old")
  
 diff --git a/tools/test_setup_download.py b/tools/test_setup_download.py
-index 76f32244..49324759 100644
+index 76f322449..493247591 100644
 --- a/tools/test_setup_download.py
 +++ b/tools/test_setup_download.py
 @@ -169,8 +169,8 @@ def run(server, d, pin="auto", name=NAME):
@@ -3836,7 +4271,7 @@ index 76f32244..49324759 100644
  
  def files(d):
 diff --git a/tools/test_setup_unsloth.py b/tools/test_setup_unsloth.py
-index 2eb3721c..ac1beebf 100644
+index 2eb3721ca..ac1beebf9 100644
 --- a/tools/test_setup_unsloth.py
 +++ b/tools/test_setup_unsloth.py
 @@ -181,6 +181,7 @@ class Base(unittest.TestCase):
