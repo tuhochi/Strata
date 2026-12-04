@@ -1,0 +1,65 @@
+{
+  "release": "v0.2.24-p2",
+  "source_commit": "043e7ec82b3463745c9a92bac46ff4953e64ec48",
+  "validation_workflow_commit": "092991b6fa7817b26f7da4db650e9efcda048776",
+  "runtime_identical": true,
+  "non_runtime_changes": [
+    ".github/workflows/terminal-minimal-server.yml",
+    "fork/patches/manifest.json",
+    "fork/patches/tool-constraints.patch",
+    "fork/test_ci_failure_reporting.py"
+  ],
+  "checks": [
+    {
+      "name": "server",
+      "summary": "2635 passed, 23 skipped, 1 warning, 34876 subtests passed in 375.09s (0:06:15)",
+      "success": true
+    },
+    {
+      "name": "terminal",
+      "summary": "4493 passed, 70 skipped, 3 warnings, 2288 subtests passed in 498.56s (0:08:18)",
+      "success": true
+    },
+    {
+      "name": "fork_tools_and_portability",
+      "summary": "44 passed, 5 subtests passed in 12.39s",
+      "success": true
+    },
+    {
+      "name": "apple_silicon_protocol_and_schema_gate",
+      "passed": 142,
+      "success": true
+    },
+    {
+      "name": "fresh_signed_installation",
+      "passed": 13,
+      "success": true
+    },
+    {
+      "name": "packaged_image_and_error_handling_regressions",
+      "passed": 10,
+      "success": true,
+      "harness": "external source fixtures; imports verified to use signed installed runtime"
+    },
+    {
+      "name": "packaged_schema_validation",
+      "passed": 14,
+      "success": true
+    },
+    {
+      "name": "github_server_ci",
+      "run_id": 47359882442,
+      "url": "https://github.com/tuhochi/Strata/actions/runs/47359882442",
+      "success": true
+    },
+    {
+      "name": "github_monitor_ci",
+      "run_id": 47352043285,
+      "executed_source": "afd7399f8ca37fb7c35277765fb232cbdaa414ff",
+      "monitor_assets_unchanged": true,
+      "success": true
+    }
+  ],
+  "native_model_execution": "Not run before publication; device validation follows installation",
+  "performance_comparison": "Not run; no speed claim"
+}

@@ -1,0 +1,10 @@
+{
+ "platform": "macos-arm64",
+ "format": "tar.gz",
+ "url": "https://raw.githubusercontent.com/tuhochi/Strata/v0.2.24-p2/releases/v0.2.24-p2/control/strata-control-0.1.72.2-macos-arm64.tar.gz",
+ "size": 46332120,
+ "sha256": "83a0655cf659b7b24f42a918f6ab6b55e86812607fe569b98e58ef9809a8dbea",
+ "installed_bytes": 140858318,
+ "entry": "strata.py",
+ "version": "0.1.72.2"
+}
