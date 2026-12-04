@@ -1,5 +1,5 @@
 diff --git a/.github/workflows/terminal-minimal-server.yml b/.github/workflows/terminal-minimal-server.yml
-index eee548dd8..76dc190b2 100644
+index eee548dd8..0b0c35291 100644
 --- a/.github/workflows/terminal-minimal-server.yml
 +++ b/.github/workflows/terminal-minimal-server.yml
 @@ -1,4 +1,4 @@
@@ -41,7 +41,7 @@ index eee548dd8..76dc190b2 100644
          shell: bash
          run: |
            python -m venv "$RUNNER_TEMP/strata-runtime-venv"
-@@ -59,7 +62,41 @@ jobs:
+@@ -59,7 +62,45 @@ jobs:
                            '--report', str(report)], check=True)
            print(report.read_text())
            PY
@@ -51,12 +51,16 @@ index eee548dd8..76dc190b2 100644
          run: |
 -          "$RUNNER_TEMP/strata-runtime-venv/bin/python" -m unittest discover -s terminal/serve -p 'test_*.py'
 +          PYTHONPATH=terminal "$RUNNER_TEMP/strata-runtime-venv/bin/python" -m unittest tests.terminal.test_bench_stop
++      - name: Install test-only runner after minimal-runtime checks
++        shell: bash
++        run: |
++          "$RUNNER_TEMP/strata-runtime-venv/bin/python" -m pip install 'pytest==9.2.0' 'pytest-xdist==3.8.0'
 +      - name: Run full server suite with explicit legacy-fixture opt-out
 +        shell: bash
 +        run: |
 +          # Keep the original result and expose synthetic failure details as annotations.
 +          set +e
-+          STRATA_TOOL_MASK_STRICT=0 "$RUNNER_TEMP/strata-runtime-venv/bin/python" -m unittest discover -s terminal/serve -p 'test_*.py' 2>&1 | tee "$RUNNER_TEMP/strata-server-tests.log"
++          PYTHONPATH=terminal STRATA_TOOL_MASK_STRICT=0 "$RUNNER_TEMP/strata-runtime-venv/bin/python" -m pytest terminal/serve fork/test_ci_failure_reporting.py -n 2 -q 2>&1 | tee "$RUNNER_TEMP/strata-server-tests.log"
 +          result=${PIPESTATUS[0]}
 +          set -e
 +          if [ "$result" -ne 0 ]; then
@@ -78,7 +82,7 @@ index eee548dd8..76dc190b2 100644
 +          "$RUNNER_TEMP/strata-runtime-venv/bin/python" -c 'from serve import constrain; assert constrain.available()'
 +          env -u STRATA_TOOL_MASK -u STRATA_TOOL_NAME_ENUM -u STRATA_TOOL_MASK_STRICT \
 +            "$RUNNER_TEMP/strata-runtime-venv/bin/python" -m unittest serve.test_tool_name_constraint serve.test_constrain
-+      - name: Verify optional JSON Schema postvalidation
++      - name: Verify full JSON Schema postvalidation
 +        if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
 +        shell: bash
 +        run: |
