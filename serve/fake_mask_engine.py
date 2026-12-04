@@ -11,6 +11,7 @@ it honours nothing more than one token per window.  --no-mask: an older engine (
 then an unknown key it skips).  Every MQ answer is appended to $FAKE_LOG when set.
 """
 import base64
+import json
 import os
 import sys
 
@@ -33,16 +34,32 @@ def main() -> int:
         line = line.rstrip("\r\n")
         if line == "QUIT":
             return 0
-        if line == "STOP" or not line.startswith("GEN "):
+        if line == "STOP" or not line.startswith(("GEN ", "GENI ")):
             continue
         f = line.split()
         max_new = int(f[1])
-        keys = {k: v for k, _, v in (x.partition("=") for x in f[2:-1]) if _}
+        keys = {}
+        for field in f[2:-1]:
+            key, separator, value = field.partition("=")
+            if not separator:
+                break  # Like the native parser, keys end at the GENI embedding path.
+            keys[key] = value
         masked = mask_ok and keys.get("mask") == "1"
+        command_log = os.environ.get("FAKE_COMMAND_LOG")
+        if command_log:
+            with open(command_log, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"command": f[0], "mask_requested": masked}) + "\n")
         prompt = f[-1].split(",")
         path = os.environ.get("FAKE_SCRIPT_FILE")
         text = open(path, encoding="utf-8").read() if path else os.environ.get("FAKE_SCRIPT") or ""
         script = list(text.encode()) + [IM_END]
+        if os.environ.get("FAKE_EARLY_EOS") == "1":
+            # Prefer EOS before the last closing brace, then offer the brace as
+            # the next candidate. Only a real mask can reject the early EOS.
+            close = text.rfind("}")
+            if close < 0:
+                raise ValueError("FAKE_EARLY_EOS requires a JSON object script")
+            script = list(text[:close].encode()) + [IM_END] + list(text[close:].encode()) + [IM_END]
         print(f"REUSED 0", flush=True)
         i, n, finish = 0, 0, "length"
         while n < max_new:

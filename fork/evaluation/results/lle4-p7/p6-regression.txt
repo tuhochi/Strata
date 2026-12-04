@@ -1,0 +1,41 @@
+FF..                                                                     [100%]
+=================================== FAILURES ===================================
+____________ ImageJSONMask.test_image_json_object_blocks_early_eos _____________
+
+self = <serve.test_vision_json_mask.ImageJSONMask testMethod=test_image_json_object_blocks_early_eos>
+
+    def test_image_json_object_blocks_early_eos(self):
+>       self.assert_masked_response("json_object", image=True)
+
+serve/test_vision_json_mask.py:109:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+serve/test_vision_json_mask.py:92: in assert_masked_response
+    self.assertTrue(commands[0]["mask_requested"],
+E   AssertionError: False is not true : json_object lost its mask on GENI; HTTP 502, error=structured_output_failed
+----------------------------- Captured stdout call -----------------------------
+[strata] engine priority: nice +5 (this PC has built-in Radeon graphics that usually draw the desktop; STRATA_ENGINE_NICE=0 turns it off)
+[strata] constrained decoding on: JSON answers are masked token by token (llguidance)
+[strata] structured_output {"constrained": false, "constraint_fallback": true, "constraint_reason": "image_embeddings_without_mask", "constraint_status": "fallback", "constraint_used": false, "generation_ids": ["c4e66c7a311e"], "id": "7f93063ca00b", "level": "warning", "response_format": "json_object", "tool_mask_used": false, "validation_mode": "json_object"}
+[strata] done: 7 tokens in 0 s (7000.0 tok/s) (stop, cancel=False)
+[strata] structured_output {"constrained": false, "constraint_fallback": true, "constraint_reason": "image_embeddings_without_mask", "constraint_status": "fallback", "constraint_used": false, "generation_ids": ["c4e66c7a311e"], "id": "7f93063ca00b", "level": "info", "response_format": "json_object", "tool_mask_used": false, "validation_mode": "json_object"}
+____________ ImageJSONMask.test_image_json_schema_blocks_early_eos _____________
+
+self = <serve.test_vision_json_mask.ImageJSONMask testMethod=test_image_json_schema_blocks_early_eos>
+
+    def test_image_json_schema_blocks_early_eos(self):
+>       self.assert_masked_response("json_schema", image=True)
+
+serve/test_vision_json_mask.py:112:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+serve/test_vision_json_mask.py:92: in assert_masked_response
+    self.assertTrue(commands[0]["mask_requested"],
+E   AssertionError: False is not true : json_schema lost its mask on GENI; HTTP 502, error=structured_output_failed
+----------------------------- Captured stdout call -----------------------------
+[strata] engine priority: nice +5 (this PC has built-in Radeon graphics that usually draw the desktop; STRATA_ENGINE_NICE=0 turns it off)
+[strata] structured_output {"constrained": false, "constraint_fallback": true, "constraint_reason": "image_embeddings_without_mask", "constraint_status": "fallback", "constraint_used": false, "generation_ids": ["9bb7fc86c6bd"], "id": "0ca55ab73649", "level": "warning", "response_format": "json_schema", "tool_mask_used": false, "validation_mode": "json_schema"}
+[strata] done: 7 tokens in 0 s (7000.0 tok/s) (stop, cancel=False)
+[strata] structured_output {"constrained": false, "constraint_fallback": true, "constraint_reason": "image_embeddings_without_mask", "constraint_status": "fallback", "constraint_used": false, "generation_ids": ["9bb7fc86c6bd"], "id": "0ca55ab73649", "level": "info", "response_format": "json_schema", "tool_mask_used": false, "validation_mode": "json_schema"}
+=========================== short test summary info ============================
+FAILED serve/test_vision_json_mask.py::ImageJSONMask::test_image_json_object_blocks_early_eos
+FAILED serve/test_vision_json_mask.py::ImageJSONMask::test_image_json_schema_blocks_early_eos
+2 failed, 2 passed in 2.78s

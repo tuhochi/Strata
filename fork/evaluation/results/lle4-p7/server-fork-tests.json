@@ -1,0 +1,13 @@
+{
+  "release_candidate": "v0.2.11-p7",
+  "component_version": "0.1.57.7",
+  "base": "8c09d5e69d5c617129454772a283c7f0b9c54fb8",
+  "suite": "serve fork",
+  "command": "TMPDIR=/var/tmp/lle3-test-temp STRATA_TOOL_MASK_STRICT=0 python -m pytest serve fork -n 4 -q",
+  "summary": "1564 passed, 14 skipped, 1 warning, 14237 subtests passed in 296.54s (0:04:56)",
+  "server_sha256": "a85aa4c9bf455d20e518c2976b0a142797aad9e0f54f93a43b558628990c635e",
+  "native_code_changed": false,
+  "real_model_tested": false,
+  "published": false,
+  "deployed": false
+}

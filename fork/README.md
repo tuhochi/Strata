@@ -138,3 +138,7 @@ Die Quellkorrektur ist Teil von `fork/patches/tool-constraints.patch`; `fork/ref
 ### Wartungsrelease veröffentlichen
 
 v0.2.11-p6 wird als eigener unveränderlicher Tag mit Paketen, Prüfsummen, Signaturen und deutschen Release-Notizen veröffentlicht. Nur diesen Tag und seinen Wartungsbranch pushen; den bereits neueren `patched`-Branch und GitHub Latest nicht zurücksetzen. Erst nach überprüfter GitHub-Veröffentlichung auf Mac Studio installieren. Vor dem Dienstwechsel laufende Arbeit abschließen lassen und neue Anfragen kontrolliert zurückhalten. DEX-13 bleibt zunächst bei json_object.
+
+## Bildanfragen mit JSON-Maske ab v0.2.11-p7
+
+Der p7-Kandidat behebt LLE-4: Bildanfragen übertragen die JSON-Maske an die native Engine. Der Maskenschlüssel steht vor dem Embedding-Dateipfad. Regressionstests prüfen `json_object` und `json_schema` mit Bild sowie Textkontrollen. Der bestehende portable Patch enthält die Korrektur und Tests für beide unterstützten Verzeichnislayouts. Prüfumfang und offene Hardware-Abnahme: [Nachweis](evaluation/results/lle4-p7/README.md).

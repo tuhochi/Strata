@@ -1397,10 +1397,10 @@ index 000000000..751555ea1
 +                return
 diff --git a/serve/fake_mask_engine.py b/serve/fake_mask_engine.py
 new file mode 100644
-index 000000000..858eae7e2
+index 000000000..3352dead5
 --- /dev/null
 +++ b/serve/fake_mask_engine.py
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,106 @@
 +"""serve/fake_mask_engine.py - a stand-in for `strata --serve` that speaks the token-mask protocol, for tests.
 +
 +    python serve/fake_mask_engine.py --serve [--no-mask] [--max-context N]
@@ -1414,6 +1414,7 @@ index 000000000..858eae7e2
 +then an unknown key it skips).  Every MQ answer is appended to $FAKE_LOG when set.
 +"""
 +import base64
++import json
 +import os
 +import sys
 +
@@ -1436,16 +1437,32 @@ index 000000000..858eae7e2
 +        line = line.rstrip("\r\n")
 +        if line == "QUIT":
 +            return 0
-+        if line == "STOP" or not line.startswith("GEN "):
++        if line == "STOP" or not line.startswith(("GEN ", "GENI ")):
 +            continue
 +        f = line.split()
 +        max_new = int(f[1])
-+        keys = {k: v for k, _, v in (x.partition("=") for x in f[2:-1]) if _}
++        keys = {}
++        for field in f[2:-1]:
++            key, separator, value = field.partition("=")
++            if not separator:
++                break  # Like the native parser, keys end at the GENI embedding path.
++            keys[key] = value
 +        masked = mask_ok and keys.get("mask") == "1"
++        command_log = os.environ.get("FAKE_COMMAND_LOG")
++        if command_log:
++            with open(command_log, "a", encoding="utf-8") as fh:
++                fh.write(json.dumps({"command": f[0], "mask_requested": masked}) + "\n")
 +        prompt = f[-1].split(",")
 +        path = os.environ.get("FAKE_SCRIPT_FILE")
 +        text = open(path, encoding="utf-8").read() if path else os.environ.get("FAKE_SCRIPT") or ""
 +        script = list(text.encode()) + [IM_END]
++        if os.environ.get("FAKE_EARLY_EOS") == "1":
++            # Prefer EOS before the last closing brace, then offer the brace as
++            # the next candidate. Only a real mask can reject the early EOS.
++            close = text.rfind("}")
++            if close < 0:
++                raise ValueError("FAKE_EARLY_EOS requires a JSON object script")
++            script = list(text[:close].encode()) + [IM_END] + list(text[close:].encode()) + [IM_END]
 +        print(f"REUSED 0", flush=True)
 +        i, n, finish = 0, 0, "length"
 +        while n < max_new:
@@ -1680,7 +1697,7 @@ index d5ea4cd00..6b638b95b 100644
      if choice == "none":
          return None, names, skipped
 diff --git a/serve/server.py b/serve/server.py
-index 01b764714..07ae67bf0 100644
+index 01b764714..4763f0045 100644
 --- a/serve/server.py
 +++ b/serve/server.py
 @@ -83,7 +83,9 @@ from serve import owner_guard  # noqa: E402
@@ -1734,17 +1751,22 @@ index 01b764714..07ae67bf0 100644
      def pen_from_key(self, orig_len: int, prompt_len: int) -> str:
          """` pen_from=N` for a leg that continues a request (prompt + what it generated): where the reply began, Strata's penalty window start. The all-cards split engine
          (sFNX) counts its penalty window over the last penalty_last_n tokens of the whole context, so the continued prompt gives it the same window and the engine refuses the
-@@ -2754,6 +2777,9 @@ class StrataEngine:
+@@ -2752,8 +2775,12 @@ class StrataEngine:
+         carry = NO_LINE                  # a line read for a token's LP line, held until it is used
+         # an image request takes the same sampling keys as text (#75: it used to decode greedily whatever was asked)
          rid_key = f" rid={rid}" if rid is not None else ""
-         head = f"GENI {int(max_new)}{self.sampling_keys(sampling or {})}{rid_key} {embeddings}" if embeddings else \
-             f"GEN {int(max_new)}{self.sampling_keys(sampling or {})}{rid_key}"
-+        c = (sampling or {}).get(constrain.KEY) if self.supports_mask and not embeddings else None
+-        head = f"GENI {int(max_new)}{self.sampling_keys(sampling or {})}{rid_key} {embeddings}" if embeddings else \
+-            f"GEN {int(max_new)}{self.sampling_keys(sampling or {})}{rid_key}"
++        head = f"{'GENI' if embeddings else 'GEN'} {int(max_new)}{self.sampling_keys(sampling or {})}{rid_key}"
++        c = (sampling or {}).get(constrain.KEY) if self.supports_mask else None
 +        if c is not None:
 +            head += " mask=1"                               # the engine asks MQ before every window
++        if embeddings:
++            head += f" {embeddings}"                       # GENI keys must precede its embedding path
          if prefill_only:                                 # split serving (serve/split.py): read the prompt, make no token
              if embeddings or int(max_new) != 0:
                  raise ValueError("prefill_only is a text prompt and max_new 0")
-@@ -2811,13 +2837,21 @@ class StrataEngine:
+@@ -2811,13 +2838,21 @@ class StrataEngine:
                      raise EngineDied(f"the engine stopped unexpectedly (exit code {self.exit_code()})")
                  heard = time.monotonic()                  # any line is output: T, PP, RESUME, INFO ...
                  beat = heard
@@ -1766,7 +1788,7 @@ index 01b764714..07ae67bf0 100644
                      if want_lp:
                          # the engine writes the token and its `LP` line in one flush, so the line is
                          # here now; an engine without logprobs leaves the next line a normal one
-@@ -2882,6 +2916,9 @@ class StrataEngine:
+@@ -2882,6 +2917,9 @@ class StrataEngine:
                      except queue.Empty:
                          raise self._silent("the engine did not finish the request after it was stopped (STOP) "
                                             f"within {allow:.0f} s") from None
@@ -1776,7 +1798,7 @@ index 01b764714..07ae67bf0 100644
                      if line is None or line.startswith("ERR"):
                          break
                      if line.startswith("DONE"):
-@@ -4880,6 +4917,85 @@ class Service:
+@@ -4880,6 +4918,85 @@ class Service:
              self.prompts = PromptEncoder(tokenizer, keep=slots) if slots is not None and slots > 0 \
                  else PromptEncoder(tokenizer)
  
@@ -1862,7 +1884,7 @@ index 01b764714..07ae67bf0 100644
      def set_family(self, family: str | None) -> None:
          """A family whose text differs from the Qwen form this server was written for (DeepSeek-V4.1: its own end
          token, DSML tool calls, reasoning-effort words).  The others keep the defaults."""
-@@ -4917,6 +5033,9 @@ class Service:
+@@ -4917,6 +5034,9 @@ class Service:
          self.terminal_event_seq += 1
          row = {"seq": self.terminal_event_seq, "at": time.time(),
                 "request_id": request_id, "event": event}
@@ -1872,7 +1894,7 @@ index 01b764714..07ae67bf0 100644
          if outcome is not None:
              row["outcome"] = outcome
          self.terminal_events.append(row)
-@@ -5609,6 +5728,8 @@ class Service:
+@@ -5609,6 +5729,8 @@ class Service:
  
      def begin_request(self, path, req):
          """#332: a monitor record for this request, or None when the monitor is off (nothing is kept then)."""
@@ -1881,7 +1903,7 @@ index 01b764714..07ae67bf0 100644
          if not self.api_monitor:
              return None
          raw = json.dumps(req, ensure_ascii=False, indent=2)
-@@ -5622,6 +5743,7 @@ class Service:
+@@ -5622,6 +5744,7 @@ class Service:
                    "_clock": time.perf_counter()}
          with self.status_lock:
              self.api_requests.append(record)
@@ -1889,7 +1911,7 @@ index 01b764714..07ae67bf0 100644
          self.request_trace.record = record
          return record
  
-@@ -5756,7 +5878,9 @@ class Service:
+@@ -5756,7 +5879,9 @@ class Service:
              "service": "strata", "model": self.model,
              "loaded": self.loaded(), "auto_load": hasattr(self.engine, "restart"),
              "structured_output": {"formats": ["json_object", "json_schema"], "method": "prompt_and_validate",
@@ -1900,7 +1922,7 @@ index 01b764714..07ae67bf0 100644
              "engine": (getattr(self.engine, "info", {}) or {}).get("version"),
              "started": int(self.started_at), "uptime_s": int(time.time() - self.started_at),
              "cache_max_tokens": ctx,
-@@ -6256,7 +6380,8 @@ class Service:
+@@ -6256,7 +6381,8 @@ class Service:
                  out.append(ev)
              return out
          opening = []                                    # without thinking the prompt ends with the forced opening:
@@ -1910,7 +1932,7 @@ index 01b764714..07ae67bf0 100644
              opening, force = parser.feed(force), None
          tail = ""                                       # the last characters written (the newlines before a call)
          answered, close_retried = False, False          # #1053: content or a call came out; the thinking was closed
-@@ -6284,7 +6409,10 @@ class Service:
+@@ -6284,7 +6410,10 @@ class Service:
          par = bool(getattr(self.engine, "batch", 0))
          st = {} if par else self.status
          rate = collections.deque(maxlen=32) if par else self.rate
@@ -1921,7 +1943,7 @@ index 01b764714..07ae67bf0 100644
          setattr(cancel, "_strata_request_id", request_id)
          deadline = time.monotonic() + self.queue_timeout_s if self.queue_timeout_s is not None else None
          if deadline is not None:
-@@ -6307,6 +6435,8 @@ class Service:
+@@ -6307,6 +6436,8 @@ class Service:
              self.terminal_requests[request_id] = {"id": request_id, "state": "queued",
                                                      "queued_at": time.time(), "admitted_at": None,
                                                      "prompt_tokens": len(ids)}
@@ -1930,18 +1952,16 @@ index 01b764714..07ae67bf0 100644
              self._terminal_event_locked(request_id, "queued")
          queued_counted = True
          try:
-@@ -6374,6 +6504,10 @@ class Service:
+@@ -6374,6 +6505,8 @@ class Service:
                      prompt, thought = ids, 0            # thought: the reasoning tokens so far (the budget's count)
                      for ev in opening:
                          yield "event", ev
 +                    sampling = self._with_constraint(sampling, tools, thinking, force=forced)   # serve/constrain.py (or unchanged)
 +                    format_trace = getattr(self.request_trace, "format", None)
-+                    if emb and format_trace is not None and format_trace.facts["response_format"]:
-+                        format_trace.fallback("image_embeddings_without_mask")
                      while True:
                          segment_before = getattr(self.engine, "last", None)
                          segments_before = len(segments)     # (#879: a pass sent again leaves no segment)
-@@ -6557,6 +6691,8 @@ class Service:
+@@ -6557,6 +6690,8 @@ class Service:
                                      for ev in evs:
                                          yield "event", ev
                                  prompt = prompt + seg + extra
@@ -1950,7 +1970,7 @@ index 01b764714..07ae67bf0 100644
                                  finish = "length"
                                  continue
                          if not (wrap or opens) or cancel.is_set():
-@@ -6590,6 +6726,8 @@ class Service:
+@@ -6590,6 +6725,8 @@ class Service:
                              finish = "stop"
                              break
                          prompt = prompt + seg + extra
@@ -1959,7 +1979,7 @@ index 01b764714..07ae67bf0 100644
                      if cancel.is_set():
                          finish = "cancel"
                      elif looped:
-@@ -7342,6 +7480,12 @@ def structured_chunks(chunks, validator):
+@@ -7342,6 +7479,12 @@ def structured_chunks(chunks, validator):
                  yield chunk if progress else None
          result = openai_collect(buffered)
          choice = result["choices"][0]
@@ -1972,7 +1992,7 @@ index 01b764714..07ae67bf0 100644
          content = validated_json(choice["message"]["content"], validator, choice["finish_reason"])
          # logprobs: the entries spell what the model wrote, which this function replaces with the
          # canonical JSON.  `_structured_logprobs` gives back the form the tokens spell, or None.
-@@ -7666,6 +7810,9 @@ def make_handler(svc: Service):
+@@ -7666,6 +7809,9 @@ def make_handler(svc: Service):
              # before the close reaches it, and that request fails with "response ended prematurely" without the
              # server ever reading it (a .NET agent app, 2026-10-03: 25 of ~1000 requests, 1-24 ms after the previous answer).
              self.send_header("Connection", "close")
@@ -1982,7 +2002,7 @@ index 01b764714..07ae67bf0 100644
              super().end_headers()
  
          def _watch_client(self, cancel: threading.Event) -> None:
-@@ -8347,6 +8494,10 @@ def make_handler(svc: Service):
+@@ -8347,6 +8493,10 @@ def make_handler(svc: Service):
                          record["finished_at"] = time.time()
                          record["state"] = "error" if record.get("error") else record.get("outcome", "completed")
                      svc.request_trace.record = None
@@ -1993,7 +2013,7 @@ index 01b764714..07ae67bf0 100644
  
          def _images(self, req):
              """POST /v1/images/generations (serve/images.py): one sd-cli job in the GPU's turn."""
-@@ -8589,8 +8740,12 @@ def make_handler(svc: Service):
+@@ -8589,8 +8739,12 @@ def make_handler(svc: Service):
              if tool_choice_of(req.get("tool_choice"))[0] == "none":   # as the Responses route: no tools are offered
                  tools = None
              force = svc.force_text(forced_call(req.get("tool_choice"), tools))      # a bad value is a 400 before anything is sent
@@ -3723,6 +3743,133 @@ index 000000000..883d28266
 +
 +
 +if __name__ == '__main__':
++    unittest.main()
+diff --git a/serve/test_vision_json_mask.py b/serve/test_vision_json_mask.py
+new file mode 100644
+index 000000000..5fd494d5c
+--- /dev/null
++++ b/serve/test_vision_json_mask.py
+@@ -0,0 +1,121 @@
++"""LLE-4: image requests must retain JSON masks through the native GENI protocol."""
++import json
++import os
++from pathlib import Path
++import sys
++import tempfile
++import unittest
++import urllib.error
++import urllib.request
++from unittest import mock
++
++from serve import constrain
++from serve.frontend import ChatTemplate
++from serve.server import ByteTokenizer, Service, StrataEngine, serve
++
++ROOT = Path(__file__).resolve().parents[1]
++PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jfYQAAAAASUVORK5CYII="
++SCHEMA = {"type": "object", "properties": {"n": {"type": "integer", "const": 1}},
++          "required": ["n"], "additionalProperties": False}
++
++
++class ImageEncoder:
++    """Keep vision numerics out of a protocol test; still build real embedding files."""
++    def __init__(self, directory):
++        self.dir = directory
++        self.rows = directory / "synthetic.sve"
++        self.rows.write_bytes(b"synthetic-image-embedding-rows")
++        self.calls = 0
++
++    def encode(self, source):
++        if source != PNG:
++            raise AssertionError("Only the synthetic image is permitted")
++        self.calls += 1
++        return self.rows, 3
++
++
++@unittest.skipUnless(constrain.available(), "llguidance is required")
++@unittest.skipIf(os.name == "nt", "the fake native engine uses a POSIX launcher")
++class ImageJSONMask(unittest.TestCase):
++    def setUp(self):
++        temporary = tempfile.TemporaryDirectory(prefix="lle4-image-mask-")
++        self.addCleanup(temporary.cleanup)
++        self.directory = Path(temporary.name)
++        self.commands = self.directory / "commands.jsonl"
++        self.replies = self.directory / "masks.log"
++        environment = mock.patch.dict(os.environ, {
++            "FAKE_SCRIPT": '{"n":1}', "FAKE_SCRIPT_FILE": "",
++            "FAKE_EARLY_EOS": "1", "FAKE_COMMAND_LOG": str(self.commands),
++            "FAKE_LOG": str(self.replies), "STRATA_TOOL_MASK_STRICT": "1"})
++        environment.start()
++        self.addCleanup(environment.stop)
++        executable = self.directory / "strata"
++        executable.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{ROOT / "serve/fake_mask_engine.py"}" "$@"\n')
++        executable.chmod(0o700)
++        self.engine = StrataEngine(str(executable), ["--max-context", "8192"])
++        self.addCleanup(self.engine.close)
++        tokenizer = ByteTokenizer()
++        self.vision = ImageEncoder(self.directory)
++        self.service = Service(self.engine, tokenizer,
++                               ChatTemplate(ROOT / "serve/chat_template.jinja"), vision=self.vision)
++        self.service.api_monitor = True
++        server = serve(self.service, port=0)
++        self.addCleanup(server.server_close)
++        self.addCleanup(server.shutdown)
++        self.base = f"http://127.0.0.1:{server.server_address[1]}"
++
++    def request(self, mode, image):
++        content = [{"type": "input_text", "text": 'Return exactly {"n":1}.'}]
++        if image:
++            content.append({"type": "input_image", "image_url": PNG})
++        format_spec = {"type": mode}
++        if mode == "json_schema":
++            format_spec.update(name="synthetic", schema=SCHEMA, strict=True)
++        body = {"model": "synthetic", "input": [{"role": "user", "content": content}],
++                "text": {"format": format_spec}, "max_output_tokens": 128,
++                "reasoning": {"effort": "none"}}
++        request = urllib.request.Request(self.base + "/v1/responses", json.dumps(body).encode(),
++                                         {"Content-Type": "application/json"})
++        try:
++            response = urllib.request.urlopen(request, timeout=10)
++        except urllib.error.HTTPError as error:
++            response = error
++        with response:
++            return response.status, json.load(response)
++
++    def assert_masked_response(self, mode, image):
++        status, response = self.request(mode, image)
++        commands = [json.loads(line) for line in self.commands.read_text().splitlines()]
++        self.assertEqual(len(commands), 1)
++        self.assertEqual(commands[0]["command"], "GENI" if image else "GEN")
++        self.assertEqual(self.vision.calls, int(image))
++        self.assertTrue(commands[0]["mask_requested"],
++                        f"{mode} lost its mask on {commands[0]['command']}; HTTP {status}, "
++                        f"error={(response.get('error') or {}).get('code')}")
++        self.assertEqual(status, 200, response)
++        record = self.service.api_requests[-1]
++        self.assertEqual(record["response_format"], mode)
++        self.assertTrue(record["constraint_used"])
++        self.assertFalse(record["constraint_fallback"])
++        self.assertGreater(self.replies.read_text().splitlines().count("MK"), 0)
++        text = "".join(part.get("text", "") for item in response.get("output", [])
++                       if item.get("type") == "message" for part in item.get("content", [])
++                       if part.get("type") == "output_text")
++        self.assertEqual(json.loads(text), {"n": 1})
++
++    def test_text_json_object_blocks_early_eos(self):
++        self.assert_masked_response("json_object", image=False)
++
++    def test_text_json_schema_blocks_early_eos(self):
++        self.assert_masked_response("json_schema", image=False)
++
++    def test_image_json_object_blocks_early_eos(self):
++        self.assert_masked_response("json_object", image=True)
++
++    def test_image_json_schema_blocks_early_eos(self):
++        self.assert_masked_response("json_schema", image=True)
++
++
++
++if __name__ == "__main__":
 +    unittest.main()
 diff --git a/serve/web/monitor.html b/serve/web/monitor.html
 index 439c7e161..7f517ada9 100644

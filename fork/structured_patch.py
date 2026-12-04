@@ -1,5 +1,6 @@
 """Apply the checksum-pinned schema patch; refuse conflicts before changing files."""
 import argparse
+import difflib
 import hashlib
 import json
 import re
@@ -25,8 +26,39 @@ def prepare(target, payload):
     following = next((line for line in lines[index + 1:index + 7]
                       if line.strip().startswith("pass_n = 0")), lines[index + 1])
     if following.strip().startswith("pass_n = 0"):
-        text = text.replace('format_trace.fallback("image_embeddings_without_mask")\n                     while True:\n',
-                            'format_trace.fallback("image_embeddings_without_mask")\n ' + following + '\n')
+        text = text.replace('                     while True:\n', ' ' + following + '\n')
+    # Preserve newer model-specific sampling keys while moving mask before GENI's file.
+    source = (target / "terminal/serve/server.py").read_text()
+    # Reconstruct only this known header when checking an already-applied patch.
+    current_header = re.search(r"^        head = .*\{'GENI' if embeddings else 'GEN'\}.*\n", source, re.M)
+    if current_header and "if embeddings else" in current_header.group() and "GENI" in current_header.group():
+        value = current_header.group()
+        combined = "{'GENI' if embeddings else 'GEN'}"
+        if combined in value:
+            old_header = value.replace(combined, "GENI").rstrip('\n')[:-1] + ' {embeddings}" if embeddings else \\\n'
+            old_header += value.replace(combined, "GEN").replace("        head = ", "            ")
+            source = source.replace(value, old_header, 1)
+            source = source.replace('if self.supports_mask else None', 'if self.supports_mask and not embeddings else None', 1)
+            source = source.replace('        if embeddings:\n'
+                '            head += f" {embeddings}"                       # GENI keys must precede its embedding path\n', '', 1)
+    native = re.search(r'        head = f"GENI .*?\n            f"GEN .*?\n', source)
+    if native is None:
+        raise SystemExit("Native GENI header changed; review mask argument placement")
+    old = native.group()
+    sampling = re.search(r"\{self.sampling_keys\(.*\)\}", old.splitlines()[1]).group()
+    header = '        head = f"{\'GENI\' if embeddings else \'GEN\'} {int(max_new)}' + sampling + '"\n'
+    changed = source.replace(old, header, 1).replace(
+        'if self.supports_mask and not embeddings else None', 'if self.supports_mask else None', 1)
+    key = '            head += " mask=1"                               # the engine asks MQ before every window\n'
+    changed = changed.replace(key, key + '        if embeddings:\n'
+        '            head += f" {embeddings}"                       # GENI keys must precede its embedding path\n', 1)
+    replacement = "".join(list(difflib.unified_diff(source.splitlines(True), changed.splitlines(True), n=1))[2:])
+    hunks = list(re.finditer(r"^@@ .*?(?=^@@ |^diff --git |\Z)", text, re.M | re.S))
+    native_hunks = [h for h in hunks if '-        head = f"GENI ' in h.group()]
+    if len(native_hunks) != 1:
+        raise SystemExit("Expected one native GENI header patch")
+    hunk = native_hunks[0]
+    text = text[:hunk.start()] + replacement + text[hunk.end():]
     # A newer upstream fixture still expects object-only validation without the
     # optional dependency. Port its expectation to the explicit request refusal.
     test_path = target / "terminal/serve/test_structured.py"

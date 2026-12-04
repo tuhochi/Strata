@@ -2775,11 +2775,12 @@ class StrataEngine:
         carry = NO_LINE                  # a line read for a token's LP line, held until it is used
         # an image request takes the same sampling keys as text (#75: it used to decode greedily whatever was asked)
         rid_key = f" rid={rid}" if rid is not None else ""
-        head = f"GENI {int(max_new)}{self.sampling_keys(sampling or {})}{rid_key} {embeddings}" if embeddings else \
-            f"GEN {int(max_new)}{self.sampling_keys(sampling or {})}{rid_key}"
-        c = (sampling or {}).get(constrain.KEY) if self.supports_mask and not embeddings else None
+        head = f"{'GENI' if embeddings else 'GEN'} {int(max_new)}{self.sampling_keys(sampling or {})}{rid_key}"
+        c = (sampling or {}).get(constrain.KEY) if self.supports_mask else None
         if c is not None:
             head += " mask=1"                               # the engine asks MQ before every window
+        if embeddings:
+            head += f" {embeddings}"                       # GENI keys must precede its embedding path
         if prefill_only:                                 # split serving (serve/split.py): read the prompt, make no token
             if embeddings or int(max_new) != 0:
                 raise ValueError("prefill_only is a text prompt and max_new 0")
@@ -6506,8 +6507,6 @@ class Service:
                         yield "event", ev
                     sampling = self._with_constraint(sampling, tools, thinking, force=forced)   # serve/constrain.py (or unchanged)
                     format_trace = getattr(self.request_trace, "format", None)
-                    if emb and format_trace is not None and format_trace.facts["response_format"]:
-                        format_trace.fallback("image_embeddings_without_mask")
                     while True:
                         segment_before = getattr(self.engine, "last", None)
                         segments_before = len(segments)     # (#879: a pass sent again leaves no segment)
