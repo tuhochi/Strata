@@ -1,0 +1,60 @@
+{
+  "release": "v0.2.11-p7",
+  "source_commit": "4642166751c060c4bd0b2714178cd2b0153b35e3",
+  "checks": [
+    {
+      "name": "server_and_fork",
+      "summary": "1564 passed, 14 skipped, 1 warning, 14237 subtests passed in 296.11s (0:04:56)",
+      "success": true
+    },
+    {
+      "name": "terminal",
+      "summary": "2710 passed, 53 skipped, 14 warnings, 404 subtests passed in 752.22s (0:12:32)",
+      "success": true
+    },
+    {
+      "name": "native_apple_silicon_regression_gate",
+      "passed": 130,
+      "success": true
+    },
+    {
+      "name": "native_metal_ctest",
+      "passed": 1,
+      "success": true
+    },
+    {
+      "name": "fresh_signed_installation",
+      "passed": 13,
+      "success": true
+    },
+    {
+      "name": "packaged_image_and_text_protocol",
+      "passed": 4,
+      "success": true
+    },
+    {
+      "name": "packaged_schema_validation",
+      "passed": 14,
+      "success": true
+    },
+    {
+      "name": "forward_port_v0.2.24_p1",
+      "passed": 142,
+      "success": true
+    },
+    {
+      "name": "source_github_server_ci",
+      "run_id": 47341715401,
+      "url": "https://github.com/tuhochi/Strata/actions/runs/47341715401",
+      "success": true
+    },
+    {
+      "name": "source_github_monitor_ci",
+      "run_id": 47341715559,
+      "success": true
+    }
+  ],
+  "real_model_execution": "not run; required after later activation",
+  "performance_comparison": "not run; no speed claim",
+  "activation": "not performed by this release"
+}

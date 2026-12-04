@@ -1,0 +1,45 @@
+{
+ "channel": "stable",
+ "control": {
+  "packages": [
+   {
+    "entry": "strata.py",
+    "format": "tar.gz",
+    "installed_bytes": 159832222,
+    "platform": "macos-arm64",
+    "sha256": "86fe0920d902bf0f57074484ca10319b18a8c461b303bff454910efe44d226ad",
+    "size": 54658713,
+    "url": "https://raw.githubusercontent.com/tuhochi/Strata/v0.2.11-p7/releases/v0.2.11-p7/control/strata-control-0.1.57.7-macos-arm64.tar.gz"
+   }
+  ],
+  "version": "0.1.57.7"
+ },
+ "engine": {
+  "packages": [
+   {
+    "archs": [
+     "apple-gpu"
+    ],
+    "backend": "metal",
+    "build_id": "4642166751c060c4bd0b2714178cd2b0153b35e3",
+    "format": "tar.gz",
+    "installed_bytes": 14883529,
+    "manifest_sha256": "851e0c784231a5fc89d12e5f914329341970ac7039c6c88d13992a283857727e",
+    "min_driver": {},
+    "min_runtime": null,
+    "notes": "",
+    "platform": "macos-arm64",
+    "sha256": "b9f952ea1b2e99041d43458e8ca8d58844e1f93899f158b2a311b01dab81d658",
+    "size": 5370027,
+    "url": "https://raw.githubusercontent.com/tuhochi/Strata/v0.2.11-p7/releases/v0.2.11-p7/engine/strata-engine-engine.tar.gz",
+    "variant": "",
+    "version": "0.1.57.7"
+   }
+  ]
+ },
+ "expires_at": null,
+ "feed": "strata-updates",
+ "generated_at": "2026-12-04T13:16:50Z",
+ "schema_version": 1,
+ "sequence": 7
+}

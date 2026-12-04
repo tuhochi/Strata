@@ -1,0 +1,19 @@
+{
+ "version": "0.1.57.7",
+ "platform": "macos-arm64",
+ "backend": "metal",
+ "variant": "",
+ "archs": [
+  "apple-gpu"
+ ],
+ "min_driver": {},
+ "min_runtime": null,
+ "build_id": "4642166751c060c4bd0b2714178cd2b0153b35e3",
+ "format": "tar.gz",
+ "url": "https://raw.githubusercontent.com/tuhochi/Strata/v0.2.11-p7/releases/v0.2.11-p7/engine/strata-engine-engine.tar.gz",
+ "size": 5370027,
+ "sha256": "b9f952ea1b2e99041d43458e8ca8d58844e1f93899f158b2a311b01dab81d658",
+ "manifest_sha256": "851e0c784231a5fc89d12e5f914329341970ac7039c6c88d13992a283857727e",
+ "installed_bytes": 14883529,
+ "notes": ""
+}
