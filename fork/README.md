@@ -122,3 +122,11 @@ or JSON-with-tools correctness.
 Patch revision p2 corrects the name/schema mask-width composition, with a failing-then-passing real-llguidance regression test. See the [source audit](evaluation/json/AUDIT-20261106.md). It does not add uniqueItems support; its Mac API comparison must be recorded separately from p1.
 
 The [p3 Mac hardware benchmark](evaluation/P3-HARDWARE-20261106.md) now verifies the frozen name tests and all three JSON-plus-tools cases. One schema array case remains invalid. These results are for this Mac/model; other GPU backends remain unverified.
+
+## Strukturierte Ausgaben und Bildmasken ab v0.2.24-p2
+
+Dieser Wartungsrelease übernimmt die geprüften Korrekturen aus v0.2.11-p7 auf die unveränderte v0.2.24-Basis: vollständige JSON-Schema-Nachvalidierung, korrekte Format-/Maskenprotokollierung pro Anfrage sowie JSON-Masken auch bei Bildanfragen. Engine-Schlüssel stehen vor dem GENI-Embedding-Dateipfad. JSON-/Schema-Validierung bleibt aktiv; Abbruch, Tokenlimit und nicht vollständig von der Grammatik unterstützte Vorgaben bleiben gesonderte mögliche Fehlerfälle. Es gibt keine pauschale Geschwindigkeitszusage.
+
+Die unabhängige portable Korrektur aus p7 bleibt mit Prüfsumme, Vorschau, Konfliktverweigerung und wiederholbarer Anwendung erhalten: `sh fork/apply-structured-output.sh --target /pfad/zum/checkout --check`. Beide Quelllayouts werden durch Anwendungstests abgesichert. Der vollständige Fork-Patch wird über `fork/refresh-patch.py` einschließlich neuer Tests und Runtime-Locks aktualisiert. Der native Mac-Build führt `fork/check-structured-output.sh` vor der Kompilierung aus.
+
+Release zuerst signieren, installieren und prüfen, dann mit unveränderlichem Tag veröffentlichen. Den Branch `patched` und globales Latest ausschließlich nach gesonderter Freigabe umstellen. Gerätespezifische Betriebsnachweise gehören nicht in dieses Software-Repository.

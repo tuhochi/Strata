@@ -904,6 +904,21 @@ index 3c1dfb125..ed14014b7 100644
                  if (!fol.empty() && fol_lp != nullptr && !ver.window_logprobs(fol_tgt, a + 1, produced_n, -1, fol_lp, err)) {
                      std::printf("ERR %s\n", err.c_str());
                      return 1;
+diff --git a/fork/check-structured-output.sh b/fork/check-structured-output.sh
+new file mode 100644
+index 000000000..32cc1c6b3
+--- /dev/null
++++ b/fork/check-structured-output.sh
+@@ -0,0 +1,9 @@
++#!/bin/sh
++# Portable regression gate for both upstream source layouts. No model is started.
++set -eu
++ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
++if [ -d "$ROOT/terminal/serve" ]; then ROOT="$ROOT/terminal"; fi
++cd "$ROOT"
++export PYTHONDONTWRITEBYTECODE=1
++STRATA_TOOL_MASK_STRICT=0 "${STRATA_FORK_PYTHON:-python3}" -m unittest serve.test_structured serve.test_monitor
++STRATA_TOOL_MASK_STRICT=1 exec "${STRATA_FORK_PYTHON:-python3}" -m unittest serve.test_vision_json_mask serve.test_format_trace serve.test_constrain serve.test_tool_name_constraint
 diff --git a/terminal/data/settings-register.json b/terminal/data/settings-register.json
 index 5f51e993c..0d9d963bb 100644
 --- a/terminal/data/settings-register.json
@@ -949,20 +964,21 @@ index 5f51e993c..0d9d963bb 100644
     "name": "STRATA_MEGAKERNEL",
     "backends": [
 diff --git a/terminal/requirements.txt b/terminal/requirements.txt
-index 48aa3b907..dab83d425 100644
+index 48aa3b907..84abbd09b 100644
 --- a/terminal/requirements.txt
 +++ b/terminal/requirements.txt
-@@ -15,6 +15,7 @@ requests==2.34.2
+@@ -15,6 +15,8 @@ requests==2.34.2
  pillow==13.0.0; python_version >= "3.11"
  pillow==12.3.0; python_version < "3.11"
  psutil==7.2.2
 +llguidance==1.9.1
++jsonschema==4.26.0
  
  # their dependencies
  markupsafe==3.0.3
 diff --git a/terminal/serve/constrain.py b/terminal/serve/constrain.py
 new file mode 100644
-index 000000000..74bbf74e2
+index 000000000..e71905afa
 --- /dev/null
 +++ b/terminal/serve/constrain.py
 @@ -0,0 +1,763 @@
@@ -1395,7 +1411,7 @@ index 000000000..74bbf74e2
 +                masks = masks_for_window(self.m, drafts, self.vocab.cut_ids)
 +            except Exception as e:                        # 1-5: rollback or matcher failure - drop the mask, log it
 +                self.failed = str(e).splitlines()[0][:160] or "mask lookahead failed"
-+                note_once(f"constrained decoding: gave the mask up in a turn ({self.failed}); "
++                note_once(f"constrained decoding: gave the mask up in a turn (mask_runtime_failed); "
 +                          "the turn is validated after")
 +            else:
 +                self.masked += len(masks)
@@ -1451,7 +1467,7 @@ index 000000000..74bbf74e2
 +        if not self.m.consume_token(t):
 +            self.failed = self.m.get_error() or f"token {t} is outside the grammar"
 +            why = (self.failed.strip().splitlines() or ["?"])[0][:160]
-+            note_once(f"constrained decoding: gave the mask up in a turn ({why}); the turn is validated after")
++            note_once(f"constrained decoding: gave the mask up in a turn (mask_runtime_failed); the turn is validated after")
 +            return
 +        if self.name_enum and self.tool_call is not None and t == self.tool_call:
 +            self.await_name = True          # the tag sat in the grammar and is consumed: the name is next
@@ -1731,10 +1747,10 @@ index 000000000..74bbf74e2
 +                return
 diff --git a/terminal/serve/fake_mask_engine.py b/terminal/serve/fake_mask_engine.py
 new file mode 100644
-index 000000000..86d0efacf
+index 000000000..b0f1dfa12
 --- /dev/null
 +++ b/terminal/serve/fake_mask_engine.py
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,110 @@
 +"""serve/fake_mask_engine.py - a stand-in for `strata --serve` that speaks the token-mask protocol, for tests.
 +
 +    python serve/fake_mask_engine.py --serve [--no-mask] [--max-context N]
@@ -1753,6 +1769,7 @@ index 000000000..86d0efacf
 +    sys.modules["_wmi"] = None
 +
 +import base64
++import json
 +import os
 +
 +IM_END, ENDOFTEXT = 257, 258
@@ -1774,16 +1791,32 @@ index 000000000..86d0efacf
 +        line = line.rstrip("\r\n")
 +        if line == "QUIT":
 +            return 0
-+        if line == "STOP" or not line.startswith("GEN "):
++        if line == "STOP" or not line.startswith(("GEN ", "GENI ")):
 +            continue
 +        f = line.split()
 +        max_new = int(f[1])
-+        keys = {k: v for k, _, v in (x.partition("=") for x in f[2:-1]) if _}
++        keys = {}
++        for field in f[2:-1]:
++            key, separator, value = field.partition("=")
++            if not separator:
++                break  # Like the native parser, keys end at the GENI embedding path.
++            keys[key] = value
 +        masked = mask_ok and keys.get("mask") == "1"
++        command_log = os.environ.get("FAKE_COMMAND_LOG")
++        if command_log:
++            with open(command_log, "a", encoding="utf-8") as fh:
++                fh.write(json.dumps({"command": f[0], "mask_requested": masked}) + "\n")
 +        prompt = f[-1].split(",")
 +        path = os.environ.get("FAKE_SCRIPT_FILE")
 +        text = open(path, encoding="utf-8").read() if path else os.environ.get("FAKE_SCRIPT") or ""
 +        script = list(text.encode()) + [IM_END]
++        if os.environ.get("FAKE_EARLY_EOS") == "1":
++            # Prefer EOS before the last closing brace, then offer the brace as
++            # the next candidate. Only a real mask can reject the early EOS.
++            close = text.rfind("}")
++            if close < 0:
++                raise ValueError("FAKE_EARLY_EOS requires a JSON object script")
++            script = list(text[:close].encode()) + [IM_END] + list(text[close:].encode()) + [IM_END]
 +        print(f"REUSED 0", flush=True)
 +        i, n, finish = 0, 0, "length"
 +        while n < max_new:
@@ -1828,6 +1861,137 @@ index 000000000..86d0efacf
 +
 +if __name__ == "__main__":
 +    sys.exit(main())
+diff --git a/terminal/serve/format_trace.py b/terminal/serve/format_trace.py
+new file mode 100644
+index 000000000..150803de2
+--- /dev/null
++++ b/terminal/serve/format_trace.py
+@@ -0,0 +1,125 @@
++"""Request-local structured-output facts; never log request or compiler contents."""
++import json
++import uuid
++
++
++def requested_format(path, request):
++    value = request.get("response_format")
++    if path == "/v1/responses":
++        text = request.get("text")
++        value = text.get("format") if isinstance(text, dict) else None
++    elif path != "/v1/chat/completions":
++        value = None
++    kind = value.get("type") if isinstance(value, dict) else None
++    return kind if kind in ("json_object", "json_schema", "lark") else None
++
++
++class FormatTrace:
++    def __init__(self, path, request, lock):
++        self.lock = lock
++        self.record = None
++        self.finished = False
++        kind = requested_format(path, request)
++        self.facts = {"id": uuid.uuid4().hex[:12], "response_format": kind,
++                      "constrained": None if kind else False,
++                      "constraint_status": "pending" if kind else "not_requested",
++                      "constraint_reason": None, "constraint_used": False,
++                      "constraint_fallback": False, "tool_mask_used": False,
++                      "validation_mode": "pending" if kind else "none", "generation_ids": []}
++
++    def attach(self, record):
++        self.record = record
++        self.update()
++
++    def update(self, **facts):
++        with self.lock:
++            self.facts.update(facts)
++            if self.record is not None:
++                self.record.update(self.facts)
++
++    def state(self, status, reason=None):
++        self.update(constrained=status == "active", constraint_status=status,
++                    constraint_reason=reason)
++
++    def fallback(self, reason):
++        self.update(constraint_fallback=True)
++        self.state("fallback", reason)
++        if self.facts["response_format"]:
++            self.log("warning")
++
++    def log(self, level):
++        print("[strata] structured_output " + json.dumps({"level": level, **self.facts},
++                                                       sort_keys=True), flush=True)
++
++    def finish(self):
++        if self.finished:
++            return
++        self.finished = True
++        if self.facts["constraint_status"] == "pending":
++            self.state("not_evaluated", "generation_not_reached")
++        if self.facts["response_format"]:
++            self.log("info")
++
++
++class TracedConstraint:
++    """Observe the existing protocol without changing masks or generation decisions."""
++    def __init__(self, constraint, trace):
++        self.constraint = constraint
++        self.trace = trace
++        self.json = constraint.inner if hasattr(constraint, "inner") else constraint
++        self.tool = hasattr(constraint, "inner")
++        self.json_row = False
++        self.tool_row = False
++
++    def __getattr__(self, name):
++        return getattr(self.constraint, name)
++
++    @property
++    def __class__(self):
++        return self.constraint.__class__
++
++    def _state(self):
++        if self.json is None:
++            return
++        failed = self.json.failed
++        if failed == "tool call":
++            self.trace.state("tool_call", "tool_turn_not_json_answer")
++        elif failed or self.json.m.is_error():
++            if not self.trace.facts["constraint_fallback"]:
++                self.trace.fallback("mask_runtime_failed")
++        elif not self.json.armed:
++            self.trace.state("waiting", "thinking")
++        else:
++            self.trace.state("active") if self.json_row else self.trace.state("prepared", "awaiting_mask_exchange")
++
++    def reply(self, drafts=None):
++        try:
++            result = self.constraint.reply(drafts=drafts)
++        except Exception:
++            self.trace.fallback("mask_runtime_failed")
++            raise
++        masked = result.startswith(("MK ", "MKN "))
++        self.json_row = bool(masked and self.json is not None and self.json.active())
++        self.tool_row = masked and self.tool
++        self._state()
++        if self.json_row:
++            self.trace.state("active")
++        return result
++
++    def feed(self, token):
++        if self.json_row:
++            self.trace.update(constraint_used=True)
++        if self.tool_row:
++            self.trace.update(tool_mask_used=True)
++        self.constraint.feed(token)
++        self._state()
++
++    def observe(self, tokens):
++        # Prompt-side continuation is not emitted model output.
++        self.constraint.observe(tokens)
++        self._state()
++
++    def mock_replay(self, *args, **kwargs):
++        # MockEngine has no native MQ exchange; do not claim native mask use.
++        yield from self.constraint.mock_replay(*args, **kwargs)
++        self._state()
 diff --git a/terminal/serve/responses.py b/terminal/serve/responses.py
 index e648d4104..4f0206763 100644
 --- a/terminal/serve/responses.py
@@ -1926,18 +2090,20 @@ index e648d4104..4f0206763 100644
      if choice == "none":
          return None, names, skipped
 diff --git a/terminal/serve/server.py b/terminal/serve/server.py
-index 63e1a31ca..b0a100467 100644
+index 63e1a31ca..df79a6f79 100644
 --- a/terminal/serve/server.py
 +++ b/terminal/serve/server.py
-@@ -358,6 +358,7 @@ from serve import launch_identity  # noqa: E402
+@@ -357,7 +357,9 @@ from serve import owner_guard  # noqa: E402
+ from serve import launch_identity  # noqa: E402
  from serve import logit_bias as bias_api  # noqa: E402
  from serve import lifeline  # noqa: E402
++from serve.format_trace import FormatTrace, TracedConstraint
  from serve.structured import StructuredOutputError, prepare_format, validated_json, extract_json  # noqa: E402
 +from serve import constrain  # noqa: E402   (constrained decoding: token masks, optional llguidance)
  from serve import responses as responses_api  # noqa: E402
  from serve.responses import ResponsesError, error_body as responses_error_body  # noqa: E402
  from serve import images as images_api  # noqa: E402
-@@ -535,12 +536,17 @@ class MockEngine:
+@@ -535,12 +537,17 @@ class MockEngine:
      def generate(self, ids, max_new, sampling, cancel, embeddings=None):
          self.last_prompt = list(ids)
          self.last_embeddings = embeddings
@@ -1955,7 +2121,7 @@ index 63e1a31ca..b0a100467 100644
          for t in self.script[:max_new]:
              if cancel.is_set():
                  return
-@@ -1433,6 +1439,22 @@ class StrataEngine:
+@@ -1433,6 +1440,22 @@ class StrataEngine:
              if time.time() > deadline:
                  raise EngineDied("the engine did not answer the VRAM command")
  
@@ -1978,17 +2144,22 @@ index 63e1a31ca..b0a100467 100644
      def pen_from_key(self, orig_len: int, prompt_len: int) -> str:
          """` pen_from=N` for a leg that continues a request (prompt + what it generated): where the reply began, Strata's penalty window start. The all-cards split engine
          (sFNX) and Hy4-Flash (`strata-hy4`) refuse the key (GEN: unknown/unsupported key pen_from): it is not sent."""
-@@ -2788,6 +2810,9 @@ class StrataEngine:
+@@ -2786,8 +2809,12 @@ class StrataEngine:
+         self.lp_lines = LPLines(cancel)
+         carry = NO_LINE                  # a line read for a token's LP line, held until it is used
          # an image request takes the same sampling keys as text (#75: it used to decode greedily whatever was asked)
-         head = f"GENI {int(max_new)}{self.sampling_keys(sampling or {}, hy4=getattr(self, 'hy4_engine', False), inkling=getattr(self, 'inkling_engine', False))} {embeddings}" if embeddings else \
-             f"GEN {int(max_new)}{self.sampling_keys(sampling or {}, hy4=getattr(self, 'hy4_engine', False), inkling=getattr(self, 'inkling_engine', False))}"
-+        c = (sampling or {}).get(constrain.KEY) if self.supports_mask and not embeddings else None
+-        head = f"GENI {int(max_new)}{self.sampling_keys(sampling or {}, hy4=getattr(self, 'hy4_engine', False), inkling=getattr(self, 'inkling_engine', False))} {embeddings}" if embeddings else \
+-            f"GEN {int(max_new)}{self.sampling_keys(sampling or {}, hy4=getattr(self, 'hy4_engine', False), inkling=getattr(self, 'inkling_engine', False))}"
++        head = f"{'GENI' if embeddings else 'GEN'} {int(max_new)}{self.sampling_keys(sampling or {}, hy4=getattr(self, 'hy4_engine', False), inkling=getattr(self, 'inkling_engine', False))}"
++        c = (sampling or {}).get(constrain.KEY) if self.supports_mask else None
 +        if c is not None:
 +            head += " mask=1"                               # the engine asks MQ before every window
++        if embeddings:
++            head += f" {embeddings}"                       # GENI keys must precede its embedding path
          if prefill_only:                                 # split serving (serve/split.py): read the prompt, make no token
              if embeddings or int(max_new) != 0:
                  raise ValueError("prefill_only is a text prompt and max_new 0")
-@@ -2846,13 +2871,21 @@ class StrataEngine:
+@@ -2846,13 +2873,21 @@ class StrataEngine:
                      raise self._engine_died(proc0)
                  heard = time.monotonic()                  # any line is output: T, PP, RESUME, INFO ...
                  beat = heard
@@ -2010,7 +2181,7 @@ index 63e1a31ca..b0a100467 100644
                      if want_lp:
                          # the engine writes the token and its `LP` line in one flush, so the line is
                          # here now; an engine without logprobs leaves the next line a normal one
-@@ -2924,6 +2957,9 @@ class StrataEngine:
+@@ -2924,6 +2959,9 @@ class StrataEngine:
                      except queue.Empty:
                          raise self._silent("the engine did not finish the request after it was stopped (STOP) "
                                             f"within {allow:.0f} s") from None
@@ -2020,7 +2191,7 @@ index 63e1a31ca..b0a100467 100644
                      if line is None or line.startswith("ERR"):
                          break
                      if line.startswith("DONE"):
-@@ -4517,6 +4553,60 @@ class Service:
+@@ -4517,6 +4555,85 @@ class Service:
              self.prompts = PromptEncoder(tokenizer, keep=slots) if slots is not None and slots > 0 \
                  else PromptEncoder(tokenizer)
  
@@ -2030,12 +2201,22 @@ index 63e1a31ca..b0a100467 100644
 +        the INFO key fall back to the prompt directive and the validation after the turn."""
 +        return bool(getattr(self.engine, "supports_mask", False)) and constrain.available()
 +
++    def _trace_constraint(self, sampling, constraint):
++        trace = getattr(getattr(self, "request_trace", None), "format", None)
++        if trace is not None:
++            constraint = TracedConstraint(constraint, trace)
++            constraint._state()
++        return {**(sampling or {}), constrain.KEY: constraint}
++
 +    def _with_constraint(self, sampling, tools, thinking, force=None):
 +        """Request-driven constraints: declared tools activate the persistent name guard;
 +        response_format/text.format activate JSON masking. Only an explicit
 +        STRATA_TOOL_MASK_STRICT=0 opts out of the additional name guard.
 +        The inherited JSON-only path retains its post-validation fallback."""
 +        fmt = constrain.format_of(sampling) if isinstance(sampling, dict) else None
++        trace = getattr(getattr(self, "request_trace", None), "format", None)
++        if trace is not None and fmt is not None:
++            trace.update(validation_mode=fmt["type"] if fmt["type"] in ("json_schema", "json_object") else "none")
 +        strict_tools = bool(tools) and os.environ.get("STRATA_TOOL_MASK_STRICT", "1") != "0"
 +        if strict_tools:
 +            if not getattr(self.engine, "supports_mask", False) or not constrain.available():
@@ -2050,20 +2231,33 @@ index 63e1a31ca..b0a100467 100644
 +                raise ValueError("strict tool names must be unique ASCII identifiers")
 +            inner = None
 +            if fmt is not None and force is None:
-+                inner = constrain.Constraint(vocab, constrain.grammar(fmt, True, vocab), armed=not thinking)
++                try:
++                    inner = constrain.Constraint(vocab, constrain.grammar(fmt, True, vocab), armed=not thinking)
++                except Exception:
++                    if trace is not None:
++                        trace.state("error", "grammar_unavailable")
++                    raise ValueError("JSON schema grammar could not be prepared in strict tool mode") from None
++            elif fmt is not None and trace is not None:
++                trace.state("tool_call", "forced_tool_call")
 +            guard = constrain.ToolNameConstraint(vocab, names, inner=inner)
 +            if force is not None:
 +                guard.observe(self.tok.encode(self.force_text(force), parse_special=True))
-+            return {**(sampling or {}), constrain.KEY: guard}
++            return self._trace_constraint(sampling, guard)
 +        if fmt is None or force is not None:
++            if trace is not None and fmt is not None:
++                trace.state("tool_call", "forced_tool_call")
 +            # a forced tool_choice appends the call's opening tag to the prompt; the grammar starts at that
 +            # tag and would wait for one that is already there - the directive and the validation stand in
 +            return sampling
 +        if not getattr(self.engine, "supports_mask", False):
++            if trace is not None:
++                trace.fallback("engine_without_mask")
 +            constrain.note_once("constrained decoding off: the engine does not take token masks (an engine with "
 +                                "token_mask=1 or 2 in its INFO line is needed); JSON is validated after the turn")
 +            return sampling
 +        if not constrain.available():
++            if trace is not None:
++                trace.fallback("llguidance_missing")
 +            constrain.note_once("constrained decoding off: python -m pip install llguidance to turn it on; JSON is "
 +                                "validated after the turn")
 +            return sampling
@@ -2074,14 +2268,43 @@ index 63e1a31ca..b0a100467 100644
 +            c = constrain.Constraint(vocab, constrain.grammar(fmt, bool(tools), vocab),
 +                                     armed=not thinking)
 +        except Exception as e:                           # noqa: BLE001 - an unsupported schema keyword, a vocab problem
-+            constrain.note_once(f"constrained decoding off for a request: {str(e).splitlines()[0][:200]}")
++            if trace is not None:
++                trace.fallback("grammar_unavailable")
++            constrain.note_once("constrained decoding off for a request: grammar unavailable; post-validation remains required")
 +            return sampling
 +        constrain.note_once("constrained decoding on: JSON answers are masked token by token (llguidance)")
-+        return {**sampling, constrain.KEY: c}
++        return self._trace_constraint(sampling, c)
      def set_family(self, family: str | None) -> None:
          """The model family (None: the Qwen form this server was written for)."""
          self.family = family
-@@ -5674,7 +5764,9 @@ class Service:
+@@ -4592,6 +4709,9 @@ class Service:
+         self.terminal_event_seq += 1
+         row = {"seq": self.terminal_event_seq, "at": time.time(),
+                "request_id": request_id, "event": event}
++        request = self.terminal_requests.get(request_id)
++        if request is not None and request.get("http_request_id"):
++            row["http_request_id"] = request["http_request_id"]
+         if outcome is not None:
+             row["outcome"] = outcome
+         self.terminal_events.append(row)
+@@ -5508,6 +5628,8 @@ class Service:
+ 
+     def begin_request(self, path, req):
+         """#332: a monitor record for this request, or None when the monitor is off (nothing is kept then)."""
++        format_trace = FormatTrace(path, req, self.status_lock)
++        self.request_trace.format = format_trace
+         if not self.api_monitor:
+             return None
+         inp, inp_truncated = self._bounded_pretty_json(req)
+@@ -5521,6 +5643,7 @@ class Service:
+                   "_clock": time.perf_counter()}
+         with self.status_lock:
+             self.api_requests.append(record)
++        format_trace.attach(record)
+         self.request_trace.record = record
+         return record
+ 
+@@ -5674,7 +5797,9 @@ class Service:
              "service": "strata", "model": self.model,
              "loaded": self.loaded(), "auto_load": hasattr(self.engine, "restart"),
              "structured_output": {"formats": ["json_object", "json_schema"], "method": "prompt_and_validate",
@@ -2092,7 +2315,7 @@ index 63e1a31ca..b0a100467 100644
              "engine": (getattr(self.engine, "info", {}) or {}).get("version"),
              "started": int(self.started_at), "uptime_s": int(time.time() - self.started_at),
              "cache_max_tokens": ctx,
-@@ -6285,7 +6377,8 @@ class Service:
+@@ -6285,7 +6410,8 @@ class Service:
              return out
          forced_text = force                             # (a): the retry opens a forced call again (tool_choice)
          opening = []                                    # without thinking the prompt ends with the forced opening:
@@ -2102,15 +2325,36 @@ index 63e1a31ca..b0a100467 100644
              opening, force = parser.feed(force), None
          tail = ""                                       # the last characters written (the newlines before a call)
          answered, close_retried = False, False          # #1053: content or a call came out; the thinking was closed
-@@ -6419,6 +6512,7 @@ class Service:
+@@ -6320,7 +6446,10 @@ class Service:
+         par = bool(getattr(self.engine, "batch", 0))
+         st = {} if par else self.status
+         rate = collections.deque(maxlen=32) if par else self.rate
++        format_trace = getattr(self.request_trace, "format", None)
+         request_id = uuid.uuid4().hex[:12]
++        if format_trace is not None:
++            format_trace.update(generation_ids=[*format_trace.facts["generation_ids"], request_id])
+         setattr(cancel, "_strata_request_id", request_id)
+         deadline = time.monotonic() + self.queue_timeout_s if self.queue_timeout_s is not None else None
+         if deadline is not None:
+@@ -6343,6 +6472,8 @@ class Service:
+             self.terminal_requests[request_id] = {"id": request_id, "state": "queued",
+                                                     "queued_at": time.time(), "admitted_at": None,
+                                                     "prompt_tokens": len(ids)}
++            if format_trace is not None:
++                self.terminal_requests[request_id]["http_request_id"] = format_trace.facts["id"]
+             self._terminal_event_locked(request_id, "queued")
+         queued_counted = True
+         try:
+@@ -6419,6 +6550,8 @@ class Service:
                          hold_end = te[0] if len(te) == 1 else None
                      for ev in opening:
                          yield "event", ev
 +                    sampling = self._with_constraint(sampling, tools, thinking, force=forced)   # serve/constrain.py (or unchanged)
++                    format_trace = getattr(self.request_trace, "format", None)
                      pass_n = 0      # (the passes of this request sent so far)
                      while True:
                          segment_before = getattr(self.engine, "last", None)
-@@ -6645,6 +6739,8 @@ class Service:
+@@ -6645,6 +6778,8 @@ class Service:
                                      for ev in evs:
                                          yield "event", ev
                                  prompt = prompt + seg + extra
@@ -2119,7 +2363,7 @@ index 63e1a31ca..b0a100467 100644
                                  finish = "length"
                                  continue
                          if (held and not (wrap or opens) and not cancel.is_set() and finish != "stop" and not repeated
-@@ -6756,6 +6852,8 @@ class Service:
+@@ -6756,6 +6891,8 @@ class Service:
                              finish = "stop"
                              break
                          prompt = prompt + seg + extra
@@ -2128,7 +2372,7 @@ index 63e1a31ca..b0a100467 100644
                      if cancel.is_set():
                          finish = "cancel"
                      elif looped:
-@@ -7252,6 +7350,12 @@ def structured_chunks(chunks, validator):
+@@ -7252,6 +7389,12 @@ def structured_chunks(chunks, validator):
              return
          result = openai_collect(buffered)
          choice = result["choices"][0]
@@ -2141,7 +2385,28 @@ index 63e1a31ca..b0a100467 100644
          content = validated_json(choice["message"]["content"], validator, choice["finish_reason"])
          # logprobs: the entries spell what the model wrote, which this function replaces with the
          # canonical JSON.  `_structured_logprobs` gives back the form the tokens spell, or None.
-@@ -8600,8 +8704,13 @@ def make_handler(svc: Service):
+@@ -7536,6 +7679,9 @@ def make_handler(svc: Service):
+             # before the close reaches it, and that request fails with "response ended prematurely" without the
+             # server ever reading it (a .NET agent app, 2026-10-03: 25 of ~1000 requests, 1-24 ms after the previous answer).
+             self.send_header("Connection", "close")
++            format_trace = getattr(svc.request_trace, "format", None)
++            if format_trace is not None:
++                self.send_header("X-Strata-Request-ID", format_trace.facts["id"])
+             super().end_headers()
+ 
+         def _watch_client(self, cancel: threading.Event) -> None:
+@@ -8302,6 +8448,10 @@ def make_handler(svc: Service):
+                         record["finished_at"] = time.time()
+                         record["state"] = "error" if record.get("error") else record.get("outcome", "completed")
+                     svc.request_trace.record = None
++                format_trace = getattr(svc.request_trace, "format", None)
++                if format_trace is not None:
++                    format_trace.finish()
++                    svc.request_trace.format = None
+ 
+         def _images(self, req):
+             """POST /v1/images/generations (serve/images.py): one sd-cli job in the GPU's turn."""
+@@ -8600,8 +8750,13 @@ def make_handler(svc: Service):
              if tool_choice_of(req.get("tool_choice"))[0] == "none":   # as the Responses route: no tools are offered
                  tools = None
              force = svc.force_text(forced_call(req.get("tool_choice"), tools))      # a bad value is a 400 before anything is sent
@@ -2158,9 +2423,34 @@ index 63e1a31ca..b0a100467 100644
              svc.load()
              limit_new = token_limit(req.get("max_completion_tokens"), "max_completion_tokens")
 diff --git a/terminal/serve/structured.py b/terminal/serve/structured.py
-index 2ce31e467..98c1fdbfd 100644
+index 2ce31e467..85f28b7b8 100644
 --- a/terminal/serve/structured.py
 +++ b/terminal/serve/structured.py
+@@ -1,11 +1,11 @@
+ """JSON response formats at the HTTP boundary: prompt once, validate before delivery.
+ 
+-The native engine has no grammar decoder. Failed generations are errors, never
++Token masking and post-validation are separate checks. Failed generations are errors, never
+ silently retried or returned as successful structured output.
+ 
+-`jsonschema` is optional (no new hard dependency of the server): json_object needs only the standard library, and
+-json_schema is checked against its schema when the package is installed - without it, only that the answer is one
+-JSON object, and the server says so once.
++`jsonschema` is required for json_schema requests and included in the fork runtime.
++json_object uses only the standard library. Missing schema validation is a request error,
++never an implicit downgrade to an object-only check.
+ """
+ import json
+ import threading
+@@ -86,7 +86,7 @@ def jsonschema_modules():
+             except ImportError:
+                 _jsonschema = False
+                 print('[strata] response_format json_schema: the Python package jsonschema is not installed, so '
+-                      'answers are only checked to be one JSON object (python -m pip install "jsonschema>=4.23,<5")',
++                      'json_schema requests are rejected (python -m pip install "jsonschema>=4.23,<5")',
+                       flush=True)
+         return _jsonschema or None
+ 
 @@ -128,6 +128,14 @@ def prepare_format(response_format, messages, with_tools=False):
      kind = response_format.get("type")
      if kind == "text":
@@ -2176,6 +2466,24 @@ index 2ce31e467..98c1fdbfd 100644
      if kind == "json_object":
          schema = {"type": "object"}
          modules = None                 # the standard library is enough for "one JSON object"
+@@ -144,6 +152,8 @@ def prepare_format(response_format, messages, with_tools=False):
+             raise ValueError("response_format schema must accept only JSON objects at its root "
+                              "(type object, or anyOf/oneOf of object schemas)")
+         modules = jsonschema_modules()
++        if modules is None:
++            raise ValueError("json_schema requires the jsonschema package for full response validation")
+     else:
+         raise ValueError("response_format.type must be text, json_object or json_schema")
+ 
+@@ -170,7 +180,7 @@ def prepare_format(response_format, messages, with_tools=False):
+             cls.check_schema(schema)
+             validator = cls(schema, registry=Registry(retrieve=no_remote))
+         except SchemaError as exc:
+-            raise ValueError(f"invalid response_format schema: {exc.message}") from exc
++            raise ValueError("invalid response_format schema") from None
+     directive = ("OUTPUT FORMAT REQUIREMENT: Return exactly one JSON object matching the JSON Schema below. "
+                  "No Markdown, headings, code fences, commentary, or text outside the JSON. "
+                  "Use every required field, correct types, and only allowed fields. "
 diff --git a/terminal/serve/test_constrain.py b/terminal/serve/test_constrain.py
 new file mode 100644
 index 000000000..844e8a31d
@@ -3168,6 +3476,190 @@ index 000000000..844e8a31d
 +
 +if __name__ == "__main__":
 +    unittest.main()
+diff --git a/terminal/serve/test_format_trace.py b/terminal/serve/test_format_trace.py
+new file mode 100644
+index 000000000..2c740b154
+--- /dev/null
++++ b/terminal/serve/test_format_trace.py
+@@ -0,0 +1,178 @@
++"""Schema enforcement and request-local evidence, without customer data or a GPU."""
++import contextlib
++import io
++import json
++import threading
++import unittest
++import urllib.request
++from concurrent.futures import ThreadPoolExecutor
++from pathlib import Path
++from unittest import mock
++
++from serve import constrain as C, structured
++from serve.format_trace import FormatTrace, TracedConstraint, requested_format
++from serve.frontend import ChatTemplate
++from serve.server import ByteTokenizer, MockEngine, Service
++from serve.test_monitor import Monitor
++
++
++SCHEMA = {"type": "object", "properties": {"n": {"type": "integer"}},
++          "required": ["n"], "additionalProperties": False}
++FMT = {"type": "json_schema", "json_schema": {"name": "synthetic", "schema": SCHEMA}}
++
++
++class Trace(unittest.TestCase):
++    def setUp(self):
++        strict = mock.patch.dict("os.environ", {"STRATA_TOOL_MASK_STRICT": "1"})
++        strict.start()
++        self.addCleanup(strict.stop)
++        self.tok = ByteTokenizer()
++        self.svc = Service(MockEngine(self.tok, "{}", max_context=4096), self.tok,
++                           ChatTemplate(Path(__file__).parent / "chat_template.jinja"))
++        self.svc.engine.supports_mask = True
++
++    def begin(self, request=None):
++        self.svc.begin_request("/v1/chat/completions", request or {"response_format": FMT})
++        return self.svc.request_trace.format
++
++    def test_api_format_selection(self):
++        for kind in ("json_schema", "json_object", "text"):
++            req = {"text": {"format": {"type": kind}}, "response_format": {"type": "lark"}}
++            self.assertEqual(requested_format("/v1/responses", req), None if kind == "text" else kind)
++        self.assertIsNone(requested_format("/v1/messages", {"response_format": FMT}))
++        self.assertIsNone(requested_format("/v1/responses", {"text": []}))
++
++    def test_monitor_off_still_logs_correlated_summary_without_content(self):
++        secret = "SYNTHETIC_SCHEMA_CONTENT"
++        self.assertIsNone(self.svc.begin_request("/v1/responses", {
++            "input": secret, "text": {"format": {"type": "json_schema", "name": secret}}}))
++        trace = self.svc.request_trace.format
++        with contextlib.redirect_stdout(io.StringIO()) as out:
++            trace.finish()
++            trace.finish()
++        self.assertEqual(len(out.getvalue().splitlines()), 1)
++        self.assertIn(trace.facts["id"], out.getvalue())
++        self.assertNotIn(secret, out.getvalue())
++        self.assertEqual(trace.facts["constraint_status"], "not_evaluated")
++
++    def test_parallel_requests_keep_trace_and_monitor_ids_isolated(self):
++        self.svc.api_monitor = True
++        barrier = threading.Barrier(8)
++        def run(_):
++            record = self.svc.begin_request("/v1/chat/completions", {"response_format": FMT})
++            trace = self.svc.request_trace.format
++            barrier.wait()
++            self.assertIs(trace, self.svc.request_trace.format)
++            self.assertEqual(record["id"], trace.facts["id"])
++            return record["id"]
++        with ThreadPoolExecutor(max_workers=8) as pool:
++            self.assertEqual(len(set(pool.map(run, range(8)))), 8)
++
++    def test_multiple_generations_keep_distinct_ids_and_one_http_trace(self):
++        trace = self.begin()
++        for _ in range(2):
++            list(self.svc.run(self.tok.encode("synthetic"), False, None, 32, {}, threading.Event()))
++        generations = trace.facts["generation_ids"]
++        self.assertEqual(len(set(generations)), 2)
++        self.assertNotIn(trace.facts["id"], generations)
++        queued = [row for row in self.svc.terminal_events if row["event"] == "queued"]
++        self.assertEqual({row["request_id"] for row in queued}, set(generations))
++        self.assertEqual({row["http_request_id"] for row in queued}, {trace.facts["id"]})
++
++    def test_protocol_use_and_runtime_fallback(self):
++        trace = self.begin()
++        c = self.svc._with_constraint({"response_format": FMT}, None, False)[C.KEY]
++        self.assertFalse(trace.facts["constraint_used"])
++        self.assertTrue(c.reply().startswith("MK "))
++        self.assertFalse(trace.facts["constraint_used"])
++        c.feed(ord("{"))
++        self.assertTrue(trace.facts["constraint_used"])
++        c.reply()
++        with contextlib.redirect_stdout(io.StringIO()) as out:
++            c.feed(ord("X"))
++            self.assertEqual(c.reply(), "MF")
++        self.assertTrue(trace.facts["constraint_fallback"])
++        self.assertEqual(trace.facts["constraint_reason"], "mask_runtime_failed")
++        self.assertIn('"level": "warning"', out.getvalue())
++
++    def test_thinking_is_not_schema_enforcement(self):
++        trace = self.begin()
++        c = self.svc._with_constraint({"response_format": FMT}, None, True)[C.KEY]
++        self.assertTrue(c.reply().startswith("MF"))
++        self.assertEqual(trace.facts["constraint_status"], "waiting")
++        c.observe(self.tok.encode("</think>", parse_special=True))
++        self.assertTrue(c.reply().startswith("MK "))
++        self.assertFalse(trace.facts["constraint_used"])
++
++    def test_tool_name_mask_is_distinct_from_json_mask(self):
++        trace = self.begin()
++        tools = [{"name": "synthetic", "parameters": {"type": "object"}}]
++        c = self.svc._with_constraint({"response_format": FMT}, tools, True)[C.KEY]
++        self.assertIsInstance(c, C.ToolNameConstraint)
++        c.reply()
++        c.feed(ord("a"))
++        self.assertTrue(trace.facts["tool_mask_used"])
++        self.assertFalse(trace.facts["constraint_used"])
++        self.assertEqual(trace.facts["constraint_status"], "waiting")
++
++    def test_missing_engine_or_library_is_visible(self):
++        for reason in ("engine_without_mask", "llguidance_missing"):
++            trace = self.begin()
++            self.svc.engine.supports_mask = reason != "engine_without_mask"
++            with mock.patch.object(C, "available", return_value=reason != "llguidance_missing"):
++                result = self.svc._with_constraint({"response_format": FMT}, None, False)
++            self.assertNotIn(C.KEY, result)
++            self.assertEqual(trace.facts["constraint_reason"], reason)
++
++    def test_unsupported_valid_schema_has_full_postvalidation(self):
++        schema = {"type": "object", "properties": {"values": {
++            "type": "array", "items": {"type": "integer"}, "uniqueItems": True}}, "required": ["values"]}
++        fmt = {"type": "json_schema", "json_schema": {"name": "synthetic", "schema": schema}}
++        trace = self.begin({"response_format": fmt})
++        result = self.svc._with_constraint({"response_format": fmt}, None, False)
++        self.assertNotIn(C.KEY, result)
++        self.assertEqual(trace.facts["constraint_reason"], "grammar_unavailable")
++        _, validator = structured.prepare_format(fmt, [])
++        with self.assertRaises(structured.StructuredOutputError):
++            structured.validated_json('{"values":[1,1]}', validator, "stop")
++        self.assertEqual(structured.validated_json('{"values":[1,2]}', validator, "stop"), '{"values":[1,2]}')
++
++    def test_raw_compiler_error_never_enters_new_logs(self):
++        self.begin()
++        with mock.patch.object(C, "grammar", side_effect=ValueError("SYNTHETIC_PRIVATE_SCHEMA")):
++            with contextlib.redirect_stdout(io.StringIO()) as out:
++                self.svc._with_constraint({"response_format": FMT}, None, False)
++                self.svc.request_trace.format.finish()
++        self.assertNotIn("SYNTHETIC_PRIVATE_SCHEMA", out.getvalue())
++
++
++class HTTPFormatMonitor(Monitor):
++    def test_response_header_correlates_with_monitor_record(self):
++        request = urllib.request.Request(self.base + "/v1/responses",
++            json.dumps({"input": "synthetic", "max_output_tokens": 256}).encode(),
++            {"Content-Type": "application/json"})
++        with urllib.request.urlopen(request, timeout=10) as response:
++            request_id = response.headers.get("X-Strata-Request-ID")
++            response.read()
++        self.assertEqual(request_id, self.svc.api_requests[-1]["id"])
++        self.assertEqual(len(request_id), 12)
++
++    def test_responses_format_and_summary(self):
++        self.engine.script = self.tok.encode('{"n":1}<|im_end|>', parse_special=True)
++        for kind in ("json_object", "json_schema", "text", None):
++            body = {"model": "synthetic", "input": "Return JSON", "max_output_tokens": 64, "reasoning": {"effort": "none"}}
++            if kind:
++                body["text"] = {"format": {"type": kind}}
++                if kind == "json_schema":
++                    body["text"]["format"].update(name="synthetic", schema=SCHEMA)
++            code, result = self.request("/v1/responses", body)
++            self.assertEqual(code, 200, result)
++            record = self.svc.api_requests[-1]
++            self.assertEqual(record["response_format"], kind if kind not in (None, "text") else None)
++            if kind in ("json_object", "json_schema"):
++                self.assertEqual(record["validation_mode"], kind)
++                self.assertEqual(record["constraint_reason"], "engine_without_mask")
++
++
++if __name__ == "__main__":
++    unittest.main()
 diff --git a/terminal/serve/test_server.py b/terminal/serve/test_server.py
 index 22e008914..c97119477 100644
 --- a/terminal/serve/test_server.py
@@ -3184,10 +3676,44 @@ index 22e008914..c97119477 100644
              plain = child_env({"backend": "hip"})
          self.assertEqual(plain.get("HIP_VISIBLE_DEVICES"), os.environ.get("HIP_VISIBLE_DEVICES"))
 diff --git a/terminal/serve/test_structured.py b/terminal/serve/test_structured.py
-index 40f941f87..da947ac74 100644
+index 40f941f87..1b71c7aa8 100644
 --- a/terminal/serve/test_structured.py
 +++ b/terminal/serve/test_structured.py
-@@ -338,6 +338,50 @@ class Structured(unittest.TestCase):
+@@ -184,8 +184,8 @@ class Structured(unittest.TestCase):
+         self.assertEqual(reply["error"]["code"], "structured_output_failed")
+         with mock.patch.object(structured, "_jsonschema", False):
+             code, reply = self.chat('[' + json.dumps(STORY) + ']', response_format=FORMAT)
+-            self.assertEqual(code, 502)
+-            self.assertEqual(reply["error"]["code"], "structured_output_failed")
++            self.assertEqual(code, 400)
++            self.assertIn("requires the jsonschema package", reply["error"]["message"])
+ 
+     def test_prose_brackets_do_not_block_object_extraction(self):
+         fmt = {"type": "json_object"}
+@@ -275,16 +275,14 @@ class Structured(unittest.TestCase):
+         code, reply = self.chat('{"title":"Only a title"}', tools=EXEC)
+         self.assertEqual((code, reply["error"]["code"]), (502, "structured_output_failed"))
+ 
+-    def test_without_jsonschema_an_object_is_still_required(self):
+-        # jsonschema is optional: without it json_schema answers are checked to be one JSON object, json_object
+-        # never needs it, and nothing is imported at server start
++    def test_without_jsonschema_schema_requests_are_rejected(self):
+         with mock.patch.object(structured, "_jsonschema", False):
+-            self.assertEqual(self.chat()[0], 200)
+-            for script in ("## Film Plan - Photobooth", "[1, 2]"):
+-                code, reply = self.chat(script)
+-                self.assertEqual(code, 502, script)
+-                self.assertEqual(reply["error"]["code"], "structured_output_failed")
++            code, reply = self.chat()
++            self.assertEqual(code, 400)
++            self.assertIn("requires the jsonschema package", reply["error"]["message"])
+             self.assertEqual(self.chat('{"answer":4}', response_format={"type": "json_object"})[0], 200)
++            for script in ("not JSON", "[1, 2]"):
++                self.assertEqual(self.chat(script, response_format={"type": "json_object"})[0], 502)
+ 
+     def test_root_unions_of_object_shapes_are_accepted(self):
+         # A root anyOf of object shapes (sent by apps written against llama.cpp's grammar path) still means
+@@ -338,6 +336,50 @@ class Structured(unittest.TestCase):
          r = subprocess.run([sys.executable, "-c", code], cwd=str(Path(__file__).resolve().parents[1]))
          self.assertEqual(r.returncode, 0)
  
@@ -3593,6 +4119,133 @@ index 000000000..883d28266
 +
 +if __name__ == '__main__':
 +    unittest.main()
+diff --git a/terminal/serve/test_vision_json_mask.py b/terminal/serve/test_vision_json_mask.py
+new file mode 100644
+index 000000000..5fd494d5c
+--- /dev/null
++++ b/terminal/serve/test_vision_json_mask.py
+@@ -0,0 +1,121 @@
++"""LLE-4: image requests must retain JSON masks through the native GENI protocol."""
++import json
++import os
++from pathlib import Path
++import sys
++import tempfile
++import unittest
++import urllib.error
++import urllib.request
++from unittest import mock
++
++from serve import constrain
++from serve.frontend import ChatTemplate
++from serve.server import ByteTokenizer, Service, StrataEngine, serve
++
++ROOT = Path(__file__).resolve().parents[1]
++PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jfYQAAAAASUVORK5CYII="
++SCHEMA = {"type": "object", "properties": {"n": {"type": "integer", "const": 1}},
++          "required": ["n"], "additionalProperties": False}
++
++
++class ImageEncoder:
++    """Keep vision numerics out of a protocol test; still build real embedding files."""
++    def __init__(self, directory):
++        self.dir = directory
++        self.rows = directory / "synthetic.sve"
++        self.rows.write_bytes(b"synthetic-image-embedding-rows")
++        self.calls = 0
++
++    def encode(self, source):
++        if source != PNG:
++            raise AssertionError("Only the synthetic image is permitted")
++        self.calls += 1
++        return self.rows, 3
++
++
++@unittest.skipUnless(constrain.available(), "llguidance is required")
++@unittest.skipIf(os.name == "nt", "the fake native engine uses a POSIX launcher")
++class ImageJSONMask(unittest.TestCase):
++    def setUp(self):
++        temporary = tempfile.TemporaryDirectory(prefix="lle4-image-mask-")
++        self.addCleanup(temporary.cleanup)
++        self.directory = Path(temporary.name)
++        self.commands = self.directory / "commands.jsonl"
++        self.replies = self.directory / "masks.log"
++        environment = mock.patch.dict(os.environ, {
++            "FAKE_SCRIPT": '{"n":1}', "FAKE_SCRIPT_FILE": "",
++            "FAKE_EARLY_EOS": "1", "FAKE_COMMAND_LOG": str(self.commands),
++            "FAKE_LOG": str(self.replies), "STRATA_TOOL_MASK_STRICT": "1"})
++        environment.start()
++        self.addCleanup(environment.stop)
++        executable = self.directory / "strata"
++        executable.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{ROOT / "serve/fake_mask_engine.py"}" "$@"\n')
++        executable.chmod(0o700)
++        self.engine = StrataEngine(str(executable), ["--max-context", "8192"])
++        self.addCleanup(self.engine.close)
++        tokenizer = ByteTokenizer()
++        self.vision = ImageEncoder(self.directory)
++        self.service = Service(self.engine, tokenizer,
++                               ChatTemplate(ROOT / "serve/chat_template.jinja"), vision=self.vision)
++        self.service.api_monitor = True
++        server = serve(self.service, port=0)
++        self.addCleanup(server.server_close)
++        self.addCleanup(server.shutdown)
++        self.base = f"http://127.0.0.1:{server.server_address[1]}"
++
++    def request(self, mode, image):
++        content = [{"type": "input_text", "text": 'Return exactly {"n":1}.'}]
++        if image:
++            content.append({"type": "input_image", "image_url": PNG})
++        format_spec = {"type": mode}
++        if mode == "json_schema":
++            format_spec.update(name="synthetic", schema=SCHEMA, strict=True)
++        body = {"model": "synthetic", "input": [{"role": "user", "content": content}],
++                "text": {"format": format_spec}, "max_output_tokens": 128,
++                "reasoning": {"effort": "none"}}
++        request = urllib.request.Request(self.base + "/v1/responses", json.dumps(body).encode(),
++                                         {"Content-Type": "application/json"})
++        try:
++            response = urllib.request.urlopen(request, timeout=10)
++        except urllib.error.HTTPError as error:
++            response = error
++        with response:
++            return response.status, json.load(response)
++
++    def assert_masked_response(self, mode, image):
++        status, response = self.request(mode, image)
++        commands = [json.loads(line) for line in self.commands.read_text().splitlines()]
++        self.assertEqual(len(commands), 1)
++        self.assertEqual(commands[0]["command"], "GENI" if image else "GEN")
++        self.assertEqual(self.vision.calls, int(image))
++        self.assertTrue(commands[0]["mask_requested"],
++                        f"{mode} lost its mask on {commands[0]['command']}; HTTP {status}, "
++                        f"error={(response.get('error') or {}).get('code')}")
++        self.assertEqual(status, 200, response)
++        record = self.service.api_requests[-1]
++        self.assertEqual(record["response_format"], mode)
++        self.assertTrue(record["constraint_used"])
++        self.assertFalse(record["constraint_fallback"])
++        self.assertGreater(self.replies.read_text().splitlines().count("MK"), 0)
++        text = "".join(part.get("text", "") for item in response.get("output", [])
++                       if item.get("type") == "message" for part in item.get("content", [])
++                       if part.get("type") == "output_text")
++        self.assertEqual(json.loads(text), {"n": 1})
++
++    def test_text_json_object_blocks_early_eos(self):
++        self.assert_masked_response("json_object", image=False)
++
++    def test_text_json_schema_blocks_early_eos(self):
++        self.assert_masked_response("json_schema", image=False)
++
++    def test_image_json_object_blocks_early_eos(self):
++        self.assert_masked_response("json_object", image=True)
++
++    def test_image_json_schema_blocks_early_eos(self):
++        self.assert_masked_response("json_schema", image=True)
++
++
++
++if __name__ == "__main__":
++    unittest.main()
 diff --git a/terminal/setup.py b/terminal/setup.py
 index e7e1b8fa4..8c0aa04e8 100644
 --- a/terminal/setup.py
@@ -3855,6 +4508,196 @@ index 115560bb0..946e84d85 100644
      def test_the_three_choices_and_the_name_are_on_screen_at_every_size(self):
          choices = ("Save as a preset and launch", "Launch without saving", "Save the preset and stop here")
  
+diff --git a/tools/packaging/locks/runtime-darwin-arm64-cp312.txt b/tools/packaging/locks/runtime-darwin-arm64-cp312.txt
+index 01d65e3fe..1ea1a6cd2 100644
+--- a/tools/packaging/locks/runtime-darwin-arm64-cp312.txt
++++ b/tools/packaging/locks/runtime-darwin-arm64-cp312.txt
+@@ -2,6 +2,8 @@
+ # Made by packaging/lock_wheels.py from requirements.txt + requirements-monitor.txt; installed at BUILD time with
+ #   pip install --require-hashes --no-deps --only-binary=:all: -r <this file>
+ # and never on the user's PC. To change a package: edit requirements.txt, run lock_wheels.py, review the diff.
++attrs==26.1.0 \
++    --hash=sha256:c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309
+ certifi==2026.10.19 \
+     --hash=sha256:42d35340cc5b9ba78e818ddbff0c5b1c2b779de448a340fd1b989f5fa8670e1b
+ charset-normalizer==3.5.1 \
+@@ -10,8 +12,14 @@ idna==3.20 \
+     --hash=sha256:ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c
+ jinja2==3.1.6 \
+     --hash=sha256:85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67
++jsonschema==4.26.0 \
++    --hash=sha256:d489f15263b8d200f8387e64b4c3a75f06629559fb73deb8fdfb525f2dab50ce
++jsonschema-specifications==2025.9.1 \
++    --hash=sha256:98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe
+ linkify-it-py==2.2.0 \
+     --hash=sha256:3adc40eb5af300b2605fcfdb968c24e1d780a90f1f2221af7c15e5111e94d443
++llguidance==1.9.1 \
++    --hash=sha256:a942487cd6221b793df3a11450881a6c9d25a45460a900c56d99b682633c45fe
+ markdown-it-py==4.2.0 \
+     --hash=sha256:9f7ebbcd14fe59494226453aed97c1070d83f8d24b6fc3a3bcf9a38092641c4a
+ markupsafe==3.0.3 \
+@@ -24,20 +32,24 @@ numpy==2.5.3 \
+     --hash=sha256:f59a878c33d6b88122d80d239bb3b845d58708750b0cb06a09aebb9b18ec696c
+ pillow==13.0.0 \
+     --hash=sha256:fc481f742ccda20e9ed760b8f978dff50f2a4e9bc253ac167fb0a05b0783ef52
+-platformdirs==4.13.0 \
+-    --hash=sha256:3dbcf4cd708f21cf876c4eaa90e58412bc4f033d87143f41b1493ff77c25b7e1
++platformdirs==4.14.5 \
++    --hash=sha256:8e778c6fa421516f4d3369449f8df3b0e1b72c0e0005fe88e3ec772d0a14e750
+ psutil==7.2.2 \
+     --hash=sha256:1a7b04c10f32cc88ab39cbf606e117fd74721c831c98a27dc04578deb0c16979
+ pygments==2.21.0 \
+     --hash=sha256:2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9
+ pyyaml==6.0.3 \
+     --hash=sha256:fc09d0aa354569bc501d4e787133afc08552722d3ab34836a80547331bb5d4a0
++referencing==0.37.0 \
++    --hash=sha256:381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231
+ regex==2026.9.10 \
+     --hash=sha256:866de9f98df0611d7b62b3a8729d3284a64c0cc6edd90bb95a533e443a4939cb
+ requests==2.34.2 \
+     --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0
+ rich==15.0.0 \
+     --hash=sha256:33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb
++rpds-py==2026.9.1 \
++    --hash=sha256:e21c1429e205828ea886a2293a4a2c8e01f4c25d9893ca330e97a6cf73f52e7b
+ textual==8.2.8 \
+     --hash=sha256:267375fd402dc8d981457212efa71f0e3365fd17bba144ba9bb3ed7563cb374a
+ tqdm==4.70.1 \
+diff --git a/tools/packaging/locks/runtime-linux-aarch64-cp312.txt b/tools/packaging/locks/runtime-linux-aarch64-cp312.txt
+index c09927726..dffa7d354 100644
+--- a/tools/packaging/locks/runtime-linux-aarch64-cp312.txt
++++ b/tools/packaging/locks/runtime-linux-aarch64-cp312.txt
+@@ -2,6 +2,8 @@
+ # Made by packaging/lock_wheels.py from requirements.txt + requirements-monitor.txt; installed at BUILD time with
+ #   pip install --require-hashes --no-deps --only-binary=:all: -r <this file>
+ # and never on the user's PC. To change a package: edit requirements.txt, run lock_wheels.py, review the diff.
++attrs==26.1.0 \
++    --hash=sha256:c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309
+ certifi==2026.10.19 \
+     --hash=sha256:42d35340cc5b9ba78e818ddbff0c5b1c2b779de448a340fd1b989f5fa8670e1b
+ charset-normalizer==3.5.1 \
+@@ -10,8 +12,14 @@ idna==3.20 \
+     --hash=sha256:ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c
+ jinja2==3.1.6 \
+     --hash=sha256:85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67
++jsonschema==4.26.0 \
++    --hash=sha256:d489f15263b8d200f8387e64b4c3a75f06629559fb73deb8fdfb525f2dab50ce
++jsonschema-specifications==2025.9.1 \
++    --hash=sha256:98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe
+ linkify-it-py==2.2.0 \
+     --hash=sha256:3adc40eb5af300b2605fcfdb968c24e1d780a90f1f2221af7c15e5111e94d443
++llguidance==1.9.1 \
++    --hash=sha256:31b75c9f6e09d000d062ef7e4eb3bcb3759fc1eda5619be50fdd8a830b0e8bdf
+ markdown-it-py==4.2.0 \
+     --hash=sha256:9f7ebbcd14fe59494226453aed97c1070d83f8d24b6fc3a3bcf9a38092641c4a
+ markupsafe==3.0.3 \
+@@ -32,12 +40,16 @@ pygments==2.21.0 \
+     --hash=sha256:2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9
+ pyyaml==6.0.3 \
+     --hash=sha256:9149cad251584d5fb4981be1ecde53a1ca46c891a79788c0df828d2f166bda28
++referencing==0.37.0 \
++    --hash=sha256:381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231
+ regex==2026.9.10 \
+     --hash=sha256:4c66d54042a14a503907d81861b8a5235e6d1f03d4fbc1d8767f652eaf957ac1
+ requests==2.34.2 \
+     --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0
+ rich==15.0.0 \
+     --hash=sha256:33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb
++rpds-py==2026.9.1 \
++    --hash=sha256:2693b2728bbcc48d09a981a356954b0c47c53ff25b545856f28a889ea619f69a
+ textual==8.2.8 \
+     --hash=sha256:267375fd402dc8d981457212efa71f0e3365fd17bba144ba9bb3ed7563cb374a
+ tqdm==4.70.1 \
+diff --git a/tools/packaging/locks/runtime-linux-x86_64-cp312.txt b/tools/packaging/locks/runtime-linux-x86_64-cp312.txt
+index 87346c1d0..158a6210a 100644
+--- a/tools/packaging/locks/runtime-linux-x86_64-cp312.txt
++++ b/tools/packaging/locks/runtime-linux-x86_64-cp312.txt
+@@ -2,6 +2,8 @@
+ # Made by packaging/lock_wheels.py from requirements.txt + requirements-monitor.txt; installed at BUILD time with
+ #   pip install --require-hashes --no-deps --only-binary=:all: -r <this file>
+ # and never on the user's PC. To change a package: edit requirements.txt, run lock_wheels.py, review the diff.
++attrs==26.1.0 \
++    --hash=sha256:c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309
+ certifi==2026.10.19 \
+     --hash=sha256:42d35340cc5b9ba78e818ddbff0c5b1c2b779de448a340fd1b989f5fa8670e1b
+ charset-normalizer==3.5.1 \
+@@ -10,8 +12,14 @@ idna==3.20 \
+     --hash=sha256:ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c
+ jinja2==3.1.6 \
+     --hash=sha256:85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67
++jsonschema==4.26.0 \
++    --hash=sha256:d489f15263b8d200f8387e64b4c3a75f06629559fb73deb8fdfb525f2dab50ce
++jsonschema-specifications==2025.9.1 \
++    --hash=sha256:98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe
+ linkify-it-py==2.2.0 \
+     --hash=sha256:3adc40eb5af300b2605fcfdb968c24e1d780a90f1f2221af7c15e5111e94d443
++llguidance==1.9.1 \
++    --hash=sha256:dfac6021d9c4c5ef16b3a1d336c05ca5e8208ff30dec29d1c63ebcafbee3a346
+ markdown-it-py==4.2.0 \
+     --hash=sha256:9f7ebbcd14fe59494226453aed97c1070d83f8d24b6fc3a3bcf9a38092641c4a
+ markupsafe==3.0.3 \
+@@ -32,12 +40,16 @@ pygments==2.21.0 \
+     --hash=sha256:2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9
+ pyyaml==6.0.3 \
+     --hash=sha256:ba1cc08a7ccde2d2ec775841541641e4548226580ab850948cbfda66a1befcdc
++referencing==0.37.0 \
++    --hash=sha256:381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231
+ regex==2026.9.10 \
+     --hash=sha256:2e67f8843f0e4b931f1fa860bf3bbe4134b714c0155cc5c7c0d7ea450230aae0
+ requests==2.34.2 \
+     --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0
+ rich==15.0.0 \
+     --hash=sha256:33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb
++rpds-py==2026.9.1 \
++    --hash=sha256:addeda51556dac7c1a2f14cda62db8b621cd12afba3091d03a96c72932387eab
+ textual==8.2.8 \
+     --hash=sha256:267375fd402dc8d981457212efa71f0e3365fd17bba144ba9bb3ed7563cb374a
+ tqdm==4.70.1 \
+diff --git a/tools/packaging/locks/runtime-windows-x86_64-cp312.txt b/tools/packaging/locks/runtime-windows-x86_64-cp312.txt
+index 8c3713961..741674d3d 100644
+--- a/tools/packaging/locks/runtime-windows-x86_64-cp312.txt
++++ b/tools/packaging/locks/runtime-windows-x86_64-cp312.txt
+@@ -2,6 +2,8 @@
+ # Made by packaging/lock_wheels.py from requirements.txt + requirements-monitor.txt; installed at BUILD time with
+ #   pip install --require-hashes --no-deps --only-binary=:all: -r <this file>
+ # and never on the user's PC. To change a package: edit requirements.txt, run lock_wheels.py, review the diff.
++attrs==26.1.0 \
++    --hash=sha256:c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309
+ certifi==2026.10.19 \
+     --hash=sha256:42d35340cc5b9ba78e818ddbff0c5b1c2b779de448a340fd1b989f5fa8670e1b
+ charset-normalizer==3.5.1 \
+@@ -12,8 +14,14 @@ idna==3.20 \
+     --hash=sha256:ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c
+ jinja2==3.1.6 \
+     --hash=sha256:85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67
++jsonschema==4.26.0 \
++    --hash=sha256:d489f15263b8d200f8387e64b4c3a75f06629559fb73deb8fdfb525f2dab50ce
++jsonschema-specifications==2025.9.1 \
++    --hash=sha256:98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe
+ linkify-it-py==2.2.0 \
+     --hash=sha256:3adc40eb5af300b2605fcfdb968c24e1d780a90f1f2221af7c15e5111e94d443
++llguidance==1.9.1 \
++    --hash=sha256:8aaa55958adb4871016700e9140543ccbd9d6b5136d0a1756a114af706cc50c1
+ markdown-it-py==4.2.0 \
+     --hash=sha256:9f7ebbcd14fe59494226453aed97c1070d83f8d24b6fc3a3bcf9a38092641c4a
+ markupsafe==3.0.3 \
+@@ -34,12 +42,16 @@ pygments==2.21.0 \
+     --hash=sha256:2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9
+ pyyaml==6.0.3 \
+     --hash=sha256:5fcd34e47f6e0b794d17de1b4ff496c00986e1c83f7ab2fb8fcfe9616ff7477b
++referencing==0.37.0 \
++    --hash=sha256:381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231
+ regex==2026.9.10 \
+     --hash=sha256:4db7d00c4afbfbb55b8e17b1e371da11418ea9389b030acec63c1fa4c7ad4b86
+ requests==2.34.2 \
+     --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0
+ rich==15.0.0 \
+     --hash=sha256:33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb
++rpds-py==2026.9.1 \
++    --hash=sha256:5ce8943f79c2210f7abcc28e86367b03b28d95027fd01c46d2472373ae70c86f
+ textual==8.2.8 \
+     --hash=sha256:267375fd402dc8d981457212efa71f0e3365fd17bba144ba9bb3ed7563cb374a
+ tqdm==4.70.1 \
 diff --git a/tools/release_manifest.py b/tools/release_manifest.py
 index 9b84a3f3f..288d514e0 100644
 --- a/tools/release_manifest.py

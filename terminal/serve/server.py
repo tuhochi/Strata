@@ -357,6 +357,7 @@ from serve import owner_guard  # noqa: E402
 from serve import launch_identity  # noqa: E402
 from serve import logit_bias as bias_api  # noqa: E402
 from serve import lifeline  # noqa: E402
+from serve.format_trace import FormatTrace, TracedConstraint
 from serve.structured import StructuredOutputError, prepare_format, validated_json, extract_json  # noqa: E402
 from serve import constrain  # noqa: E402   (constrained decoding: token masks, optional llguidance)
 from serve import responses as responses_api  # noqa: E402
@@ -2808,11 +2809,12 @@ class StrataEngine:
         self.lp_lines = LPLines(cancel)
         carry = NO_LINE                  # a line read for a token's LP line, held until it is used
         # an image request takes the same sampling keys as text (#75: it used to decode greedily whatever was asked)
-        head = f"GENI {int(max_new)}{self.sampling_keys(sampling or {}, hy4=getattr(self, 'hy4_engine', False), inkling=getattr(self, 'inkling_engine', False))} {embeddings}" if embeddings else \
-            f"GEN {int(max_new)}{self.sampling_keys(sampling or {}, hy4=getattr(self, 'hy4_engine', False), inkling=getattr(self, 'inkling_engine', False))}"
-        c = (sampling or {}).get(constrain.KEY) if self.supports_mask and not embeddings else None
+        head = f"{'GENI' if embeddings else 'GEN'} {int(max_new)}{self.sampling_keys(sampling or {}, hy4=getattr(self, 'hy4_engine', False), inkling=getattr(self, 'inkling_engine', False))}"
+        c = (sampling or {}).get(constrain.KEY) if self.supports_mask else None
         if c is not None:
             head += " mask=1"                               # the engine asks MQ before every window
+        if embeddings:
+            head += f" {embeddings}"                       # GENI keys must precede its embedding path
         if prefill_only:                                 # split serving (serve/split.py): read the prompt, make no token
             if embeddings or int(max_new) != 0:
                 raise ValueError("prefill_only is a text prompt and max_new 0")
@@ -4559,12 +4561,22 @@ class Service:
         the INFO key fall back to the prompt directive and the validation after the turn."""
         return bool(getattr(self.engine, "supports_mask", False)) and constrain.available()
 
+    def _trace_constraint(self, sampling, constraint):
+        trace = getattr(getattr(self, "request_trace", None), "format", None)
+        if trace is not None:
+            constraint = TracedConstraint(constraint, trace)
+            constraint._state()
+        return {**(sampling or {}), constrain.KEY: constraint}
+
     def _with_constraint(self, sampling, tools, thinking, force=None):
         """Request-driven constraints: declared tools activate the persistent name guard;
         response_format/text.format activate JSON masking. Only an explicit
         STRATA_TOOL_MASK_STRICT=0 opts out of the additional name guard.
         The inherited JSON-only path retains its post-validation fallback."""
         fmt = constrain.format_of(sampling) if isinstance(sampling, dict) else None
+        trace = getattr(getattr(self, "request_trace", None), "format", None)
+        if trace is not None and fmt is not None:
+            trace.update(validation_mode=fmt["type"] if fmt["type"] in ("json_schema", "json_object") else "none")
         strict_tools = bool(tools) and os.environ.get("STRATA_TOOL_MASK_STRICT", "1") != "0"
         if strict_tools:
             if not getattr(self.engine, "supports_mask", False) or not constrain.available():
@@ -4579,20 +4591,33 @@ class Service:
                 raise ValueError("strict tool names must be unique ASCII identifiers")
             inner = None
             if fmt is not None and force is None:
-                inner = constrain.Constraint(vocab, constrain.grammar(fmt, True, vocab), armed=not thinking)
+                try:
+                    inner = constrain.Constraint(vocab, constrain.grammar(fmt, True, vocab), armed=not thinking)
+                except Exception:
+                    if trace is not None:
+                        trace.state("error", "grammar_unavailable")
+                    raise ValueError("JSON schema grammar could not be prepared in strict tool mode") from None
+            elif fmt is not None and trace is not None:
+                trace.state("tool_call", "forced_tool_call")
             guard = constrain.ToolNameConstraint(vocab, names, inner=inner)
             if force is not None:
                 guard.observe(self.tok.encode(self.force_text(force), parse_special=True))
-            return {**(sampling or {}), constrain.KEY: guard}
+            return self._trace_constraint(sampling, guard)
         if fmt is None or force is not None:
+            if trace is not None and fmt is not None:
+                trace.state("tool_call", "forced_tool_call")
             # a forced tool_choice appends the call's opening tag to the prompt; the grammar starts at that
             # tag and would wait for one that is already there - the directive and the validation stand in
             return sampling
         if not getattr(self.engine, "supports_mask", False):
+            if trace is not None:
+                trace.fallback("engine_without_mask")
             constrain.note_once("constrained decoding off: the engine does not take token masks (an engine with "
                                 "token_mask=1 or 2 in its INFO line is needed); JSON is validated after the turn")
             return sampling
         if not constrain.available():
+            if trace is not None:
+                trace.fallback("llguidance_missing")
             constrain.note_once("constrained decoding off: python -m pip install llguidance to turn it on; JSON is "
                                 "validated after the turn")
             return sampling
@@ -4603,10 +4628,12 @@ class Service:
             c = constrain.Constraint(vocab, constrain.grammar(fmt, bool(tools), vocab),
                                      armed=not thinking)
         except Exception as e:                           # noqa: BLE001 - an unsupported schema keyword, a vocab problem
-            constrain.note_once(f"constrained decoding off for a request: {str(e).splitlines()[0][:200]}")
+            if trace is not None:
+                trace.fallback("grammar_unavailable")
+            constrain.note_once("constrained decoding off for a request: grammar unavailable; post-validation remains required")
             return sampling
         constrain.note_once("constrained decoding on: JSON answers are masked token by token (llguidance)")
-        return {**sampling, constrain.KEY: c}
+        return self._trace_constraint(sampling, c)
     def set_family(self, family: str | None) -> None:
         """The model family (None: the Qwen form this server was written for)."""
         self.family = family
@@ -4682,6 +4709,9 @@ class Service:
         self.terminal_event_seq += 1
         row = {"seq": self.terminal_event_seq, "at": time.time(),
                "request_id": request_id, "event": event}
+        request = self.terminal_requests.get(request_id)
+        if request is not None and request.get("http_request_id"):
+            row["http_request_id"] = request["http_request_id"]
         if outcome is not None:
             row["outcome"] = outcome
         self.terminal_events.append(row)
@@ -5598,6 +5628,8 @@ class Service:
 
     def begin_request(self, path, req):
         """#332: a monitor record for this request, or None when the monitor is off (nothing is kept then)."""
+        format_trace = FormatTrace(path, req, self.status_lock)
+        self.request_trace.format = format_trace
         if not self.api_monitor:
             return None
         inp, inp_truncated = self._bounded_pretty_json(req)
@@ -5611,6 +5643,7 @@ class Service:
                   "_clock": time.perf_counter()}
         with self.status_lock:
             self.api_requests.append(record)
+        format_trace.attach(record)
         self.request_trace.record = record
         return record
 
@@ -6413,7 +6446,10 @@ class Service:
         par = bool(getattr(self.engine, "batch", 0))
         st = {} if par else self.status
         rate = collections.deque(maxlen=32) if par else self.rate
+        format_trace = getattr(self.request_trace, "format", None)
         request_id = uuid.uuid4().hex[:12]
+        if format_trace is not None:
+            format_trace.update(generation_ids=[*format_trace.facts["generation_ids"], request_id])
         setattr(cancel, "_strata_request_id", request_id)
         deadline = time.monotonic() + self.queue_timeout_s if self.queue_timeout_s is not None else None
         if deadline is not None:
@@ -6436,6 +6472,8 @@ class Service:
             self.terminal_requests[request_id] = {"id": request_id, "state": "queued",
                                                     "queued_at": time.time(), "admitted_at": None,
                                                     "prompt_tokens": len(ids)}
+            if format_trace is not None:
+                self.terminal_requests[request_id]["http_request_id"] = format_trace.facts["id"]
             self._terminal_event_locked(request_id, "queued")
         queued_counted = True
         try:
@@ -6513,6 +6551,7 @@ class Service:
                     for ev in opening:
                         yield "event", ev
                     sampling = self._with_constraint(sampling, tools, thinking, force=forced)   # serve/constrain.py (or unchanged)
+                    format_trace = getattr(self.request_trace, "format", None)
                     pass_n = 0      # (the passes of this request sent so far)
                     while True:
                         segment_before = getattr(self.engine, "last", None)
@@ -7640,6 +7679,9 @@ def make_handler(svc: Service):
             # before the close reaches it, and that request fails with "response ended prematurely" without the
             # server ever reading it (a .NET agent app, 2026-10-03: 25 of ~1000 requests, 1-24 ms after the previous answer).
             self.send_header("Connection", "close")
+            format_trace = getattr(svc.request_trace, "format", None)
+            if format_trace is not None:
+                self.send_header("X-Strata-Request-ID", format_trace.facts["id"])
             super().end_headers()
 
         def _watch_client(self, cancel: threading.Event) -> None:
@@ -8406,6 +8448,10 @@ def make_handler(svc: Service):
                         record["finished_at"] = time.time()
                         record["state"] = "error" if record.get("error") else record.get("outcome", "completed")
                     svc.request_trace.record = None
+                format_trace = getattr(svc.request_trace, "format", None)
+                if format_trace is not None:
+                    format_trace.finish()
+                    svc.request_trace.format = None
 
         def _images(self, req):
             """POST /v1/images/generations (serve/images.py): one sd-cli job in the GPU's turn."""

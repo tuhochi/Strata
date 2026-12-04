@@ -14,6 +14,14 @@
     }
   ],
   "paths": [
+    "tools/packaging/locks/runtime-darwin-arm64-cp312.txt",
+    "tools/packaging/locks/runtime-linux-aarch64-cp312.txt",
+    "tools/packaging/locks/runtime-linux-x86_64-cp312.txt",
+    "tools/packaging/locks/runtime-windows-x86_64-cp312.txt",
+    "terminal/serve/format_trace.py",
+    "terminal/serve/test_format_trace.py",
+    "terminal/serve/test_vision_json_mask.py",
+    "fork/check-structured-output.sh",
     "terminal/tests/terminal/test_launch_hy4_flash.py",
     "terminal/tests/terminal/test_launch_hy4_stop.py",
     "terminal/tests/terminal/test_connections.py",
@@ -56,5 +64,5 @@
     "engine/metal/CMakeLists.txt",
     "docs/CAPABILITIES.md"
   ],
-  "sha256": "5d6ea5e07dba78d847091117ce635b3fde7aaea02f976d0e8185c6697a63efe4"
+  "sha256": "d7240da6d23b9eef5b7b6a4d8546ea772e7038a2e081e5c882b5b4ac84a2c745"
 }

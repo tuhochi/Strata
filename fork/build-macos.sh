@@ -12,6 +12,7 @@ VENV="$BUILD_ROOT/venv"
 if [[ ! -x "$VENV/bin/python" ]]; then "$PYTHON" -m venv "$VENV"; fi
 "$VENV/bin/pip" install --disable-pip-version-check -r "$SOURCE/terminal/requirements.txt" -r "$SOURCE/terminal/requirements-build.txt"
 export PATH="$VENV/bin:$PATH"
+STRATA_FORK_PYTHON="$VENV/bin/python" sh "$SOURCE/fork/check-structured-output.sh"
 DEPS="$BUILD_ROOT/deps"
 mkdir -p "$DEPS"
 python - "$SOURCE" "$DEPS" <<'PY'

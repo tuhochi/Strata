@@ -427,7 +427,7 @@ class Constraint:
                 masks = masks_for_window(self.m, drafts, self.vocab.cut_ids)
             except Exception as e:                        # 1-5: rollback or matcher failure - drop the mask, log it
                 self.failed = str(e).splitlines()[0][:160] or "mask lookahead failed"
-                note_once(f"constrained decoding: gave the mask up in a turn ({self.failed}); "
+                note_once(f"constrained decoding: gave the mask up in a turn (mask_runtime_failed); "
                           "the turn is validated after")
             else:
                 self.masked += len(masks)
@@ -483,7 +483,7 @@ class Constraint:
         if not self.m.consume_token(t):
             self.failed = self.m.get_error() or f"token {t} is outside the grammar"
             why = (self.failed.strip().splitlines() or ["?"])[0][:160]
-            note_once(f"constrained decoding: gave the mask up in a turn ({why}); the turn is validated after")
+            note_once(f"constrained decoding: gave the mask up in a turn (mask_runtime_failed); the turn is validated after")
             return
         if self.name_enum and self.tool_call is not None and t == self.tool_call:
             self.await_name = True          # the tag sat in the grammar and is consumed: the name is next

@@ -1,9 +1,9 @@
 {
-  "release": "v0.2.24-p1",
+  "release": "v0.2.24-p2",
   "upstream_release": "v0.2.24",
   "upstream_commit": "70ac2f24647cbd6c645de9e8916ea30435aa9f86",
-  "patch_revision": 1,
-  "component_version": "0.1.72.1",
+  "patch_revision": 2,
+  "component_version": "0.1.72.2",
   "repository": "tuhochi/Strata",
   "distribution_branch": "patched",
   "minimum_macos": "15.0",
