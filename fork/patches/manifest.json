@@ -1,6 +1,6 @@
 {
-  "upstream_release": "v0.2.24",
-  "upstream_commit": "70ac2f24647cbd6c645de9e8916ea30435aa9f86",
+  "upstream_release": "v0.2.31",
+  "upstream_commit": "53f58154dc32c889d34be7ccd2a0985fc4fa97c7",
   "upstream_patches": [
     {
       "pr": 3800,
@@ -56,5 +56,5 @@
     "engine/metal/CMakeLists.txt",
     "docs/CAPABILITIES.md"
   ],
-  "sha256": "5d6ea5e07dba78d847091117ce635b3fde7aaea02f976d0e8185c6697a63efe4"
+  "sha256": "2b046bd800997ddf3c3ec7cd03d740bd84aca542f172facbb21e56105637c45e"
 }

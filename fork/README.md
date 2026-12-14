@@ -1,10 +1,10 @@
 # Gepatchte Apple-Silicon-Pakete
 
-Aktuelle Fork-Version: **v0.2.24-p1**, basierend auf Upstream **v0.2.24**
-(`70ac2f24647cbd6c645de9e8916ea30435aa9f86`). Metal-Engine und Control: **0.1.72.1**.
+Aktuelle Fork-Version: **v0.2.31-p1**, basierend auf Upstream **v0.2.31**
+(`53f58154dc32c889d34be7ccd2a0985fc4fa97c7`). Metal-Engine und Control: **0.1.80.1**.
 
 Die signierten Pakete und Prüfnachweise stehen nach erfolgreicher Veröffentlichung
-im [Release](https://github.com/tuhochi/Strata/releases/tag/v0.2.24-p1).
+im [Release](https://github.com/tuhochi/Strata/releases/tag/v0.2.31-p1).
 Unterstützt werden Apple Silicon und macOS 15 oder neuer. Enthalten sind Terminal,
 private Python-Laufzeit und Qwen-Metal-Engine; Modellgewichte sind separat.
 Qwen3.6-35B-A3B wird von diesem Mac-Paket nicht unterstützt. Es gibt kein Desktop-DMG.
@@ -15,7 +15,7 @@ sh install-strata-fork.sh
 ~/.local/bin/strata-fork --version
 ```
 
-Für eine feste Version: `sh install-strata-fork.sh --version v0.2.24-p1`.
+Für eine feste Version: `sh install-strata-fork.sh --version v0.2.31-p1`.
 Ohne Versionsangabe folgt die Installation dem signierten stabilen Fork-Kanal.
 Bestehende Upstream-Installationen bleiben getrennt. Der private Signierschlüssel
 bleibt ausschließlich auf dem Release-Rechner und gelangt nie auf den Builder.
