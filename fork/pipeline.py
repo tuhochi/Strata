@@ -70,7 +70,8 @@ def junit_counts(path):
 MAINTENANCE_ONLY = {'fork/pipeline.py', 'fork/update-release.sh', 'fork/verify_release_remote.py',
                     'fork/AUTOMATION.md', 'fork/PORTING.md', 'fork/test_pipeline.py'}
 TEST_FIXTURES = {'terminal/tests/terminal/test_launch_hy4_flash.py',
-                 'terminal/tests/terminal/test_launch_hy4_stop.py'}
+                 'terminal/tests/terminal/test_launch_hy4_stop.py',
+                 'terminal/tools/test_setup_probe_retry.py'}
 PATCH_EXPORT = {'fork/refresh-patch.py', 'fork/patches/manifest.json', 'fork/patches/tool-constraints.patch'}
 
 

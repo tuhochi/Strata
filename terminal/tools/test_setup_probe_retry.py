@@ -64,7 +64,8 @@ class ProbeRetry(unittest.TestCase):
     def test_parallel_download_uses_the_probe(self):
         text = (ROOT / "setup.py").read_text(encoding="utf-8")
         at = text.index("def parallel_download(")
-        self.assertIn("if not _probe_ranges(src):", text[at:at + 800])
+        end = text.find("\ndef ", at + 1)
+        self.assertIn("if not _probe_ranges(src):", text[at:end if end > at else None])
 
 
 if __name__ == "__main__":
