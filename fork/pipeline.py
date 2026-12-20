@@ -530,6 +530,8 @@ class Pipeline:
             'Antwort (HTTP 503 mit Retry-After vor Antwortbeginn, sonst ein Fehler-Event); getrennte Clients erhalten '
             'keine Antwort mehr. Optional schützen STRATA_GUARD_HTTP_READS=1 und STRATA_SOCKET_DIAGNOSTICS=1 '
             'das Lesen von HTTP-Anfragen bei verlorenem Socket-Deskriptor bzw. protokollieren dessen Lebenszyklus. '
+            'Der AVX-512-Kernel für q5_K-Skalarprodukte rundet die Minimum-Summe wie die AVX2-Referenz nur einmal '
+            '(bisher wich er auf CPUs mit AVX-512 ab dem zweiten Block im letzten Bit ab). '
             'Die signierten Pakete unterstützen Apple Silicon ab macOS 15. '
             'Terminal, private Python-Laufzeit und Metal-Engine sind enthalten; Modellgewichte sind separat. '
             'Dies ist kein Desktop-DMG.\n\n'
