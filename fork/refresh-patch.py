@@ -12,7 +12,11 @@ paths = ['terminal/tests/terminal/test_launch_hy4_flash.py', 'terminal/tests/ter
          'terminal/serve/server.py', 'terminal/serve/structured.py', 'terminal/serve/test_constrain.py', 'terminal/serve/test_server.py', 'terminal/serve/test_structured.py',
          'terminal/serve/test_tool_name_constraint.py', 'terminal/setup.py', 'engine/src/core/verify.cpp', 'engine/src/program/generate.cpp',
          'engine/sycl/include/strata/core/verify.hpp', 'engine/sycl/src/core/verify.cpp', 'engine/sycl/src/program/generate.cpp',
-         'engine/metal/src/engine/window.cpp', 'engine/metal/CMakeLists.txt', 'docs/CAPABILITIES.md']
+         'engine/metal/src/engine/window.cpp', 'engine/metal/CMakeLists.txt', 'docs/CAPABILITIES.md',
+         # LLE-1: guarded HTTP reads and an explicit answer for every cancelled request
+         'terminal/serve/server_parts/http_api.py', 'terminal/serve/guarded_connection.py', 'terminal/serve/socket_lifecycle.py',
+         'terminal/serve/test_guarded_connection.py', 'terminal/serve/test_socket_lifecycle.py', 'terminal/serve/test_cancel_answers.py',
+         'terminal/serve/test_responses.py', 'docs/TROUBLESHOOTING.md', 'docs/CLOSING.md']
 patch = subprocess.check_output(['git', 'diff', '--binary', meta['upstream_commit'], '--', *paths], cwd=root)
 if not patch: raise SystemExit('No source changes found')
 (root / 'fork/patches/tool-constraints.patch').write_bytes(patch)

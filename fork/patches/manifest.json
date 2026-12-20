@@ -54,7 +54,16 @@
     "engine/sycl/src/program/generate.cpp",
     "engine/metal/src/engine/window.cpp",
     "engine/metal/CMakeLists.txt",
-    "docs/CAPABILITIES.md"
+    "docs/CAPABILITIES.md",
+    "terminal/serve/server_parts/http_api.py",
+    "terminal/serve/guarded_connection.py",
+    "terminal/serve/socket_lifecycle.py",
+    "terminal/serve/test_guarded_connection.py",
+    "terminal/serve/test_socket_lifecycle.py",
+    "terminal/serve/test_cancel_answers.py",
+    "terminal/serve/test_responses.py",
+    "docs/TROUBLESHOOTING.md",
+    "docs/CLOSING.md"
   ],
-  "sha256": "edf1ab24f760f6a93e61db51a767ccc672f456acee95532bdbd2a0c9e84a1fe3"
+  "sha256": "7fa56ec0cc1f48ebf425e3a0e68fc4ff83684d9d8606b090c31d66051d7d73bf"
 }

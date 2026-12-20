@@ -70,6 +70,22 @@ index eee548dd8..ce0c8be87 100644
 +          "$RUNNER_TEMP/strata-runtime-venv/bin/python" -m pip install 'jsonschema==4.26.0'
 +          cd terminal
 +          STRATA_TOOL_MASK_STRICT=0 "$RUNNER_TEMP/strata-runtime-venv/bin/python" -m unittest serve.test_constrain serve.test_structured
+diff --git a/docs/CLOSING.md b/docs/CLOSING.md
+index 22901ec89..666522ab1 100644
+--- a/docs/CLOSING.md
++++ b/docs/CLOSING.md
+@@ -26,6 +26,11 @@ next step), waits 20 s, terminates, waits 5 s, kills. The engine and the image e
+ (a new process group on Windows) so that a terminal's Ctrl+C / hangup reaches the server only, and the server stops the engine
+ in that order instead of the engine dying under a request.
+ 
++A request the drain deadline cancels is answered, on every API route: HTTP 503 with `Retry-After: 1` before its
++answer started (`code` `server_draining`), the route's error event once a stream has started (`response.failed`, the
++chat stream's error object, Anthropic's `error` event). It never ends as a successful reply whose text was cut off. A
++client that already hung up gets nothing written; the monitor shows the request as disconnected.
++
+ | Event | Windows | Linux | macOS |
+ |---|---|---|---|
+ | Ctrl+C in the terminal | server handles it, clean stop | same (SIGINT) | same |
 diff --git a/docs/DETAILS.md b/docs/DETAILS.md
 index 4ba05daa1..168cf7e0d 100644
 --- a/docs/DETAILS.md
@@ -134,6 +150,25 @@ index 4ba05daa1..168cf7e0d 100644
  ### Context and limits
  
  - Context is chosen in setup (8K-262K). Requests longer than that are refused, never cut silently.
+diff --git a/docs/TROUBLESHOOTING.md b/docs/TROUBLESHOOTING.md
+index 596a52d14..1b7f3e9ee 100644
+--- a/docs/TROUBLESHOOTING.md
++++ b/docs/TROUBLESHOOTING.md
+@@ -260,6 +260,14 @@ context. Do not look for `SETUP.bat` in an app install.
+ The monitor plugged into the graphics card and other GPU programs take VRAM from the expert cache; RAM running below its
+ rated speed (enable EXPO/XMP in the BIOS) slows the CPU half.
+ 
++**The server log shows `OSError: [Errno 9] Bad file descriptor` while it reads a request, and pages or requests fail (#6259).**
++The cause is not known yet. Two opt-in settings in the server's environment help. `STRATA_GUARD_HTTP_READS=1` keeps a
++spare handle for every accepted connection: when a read loses its handle, the same connection is read on. Nothing
++reconnects and no request is sent twice. `STRATA_SOCKET_DIAGNOSTICS=1` writes one JSON line per failed connection to the
++server's log (where the handle was opened, duplicated and closed), without the request's content. Add that line to a
++report. In a fault-injection test on macOS (Apple Silicon, Python 3.12.15) the guard kept the bytes of 1,000 requests per
++position (before the header, before the body, inside the body) intact. It covers a lost handle, not every possible cause.
++
+ **An earlier reply that came back empty is gone from the chat history (0.1.40, #843).**
+ The server leaves out finished assistant turns that have no text, so the next reply does not copy the empty ones.
+ `STRATA_KEEP_EMPTY_TURNS=1` in the server's environment renders them as before.
 diff --git a/engine/include/strata/core/token_mask.hpp b/engine/include/strata/core/token_mask.hpp
 new file mode 100644
 index 000000000..752ed44dc
@@ -1824,6 +1859,179 @@ index 000000000..86d0efacf
 +
 +if __name__ == "__main__":
 +    sys.exit(main())
+diff --git a/terminal/serve/guarded_connection.py b/terminal/serve/guarded_connection.py
+new file mode 100644
+index 000000000..7239334e2
+--- /dev/null
++++ b/terminal/serve/guarded_connection.py
+@@ -0,0 +1,167 @@
++"""Preserve a single HTTP byte stream across a lost read descriptor."""
++from contextlib import contextmanager
++import errno
++import io
++import os
++import socket
++import stat
++
++
++class _Reader(io.RawIOBase):
++    def __init__(self, owner):
++        self.owner = owner
++
++    def readable(self):
++        return True
++
++    def readinto(self, buffer):
++        if self.closed:
++            raise ValueError("read from closed stream")
++        return self.owner.read_into(buffer)
++
++
++class GuardedConnection:
++    """One HTTP handler owns both references. Never reconnect or replay bytes."""
++
++    def __init__(self, connection, audit=None):
++        self.addresses = connection.getsockname(), connection.getpeername()
++        self.current = connection
++        self.reserve = connection.dup()
++        self.audit = audit
++        self._track(self.reserve, "reserve")
++
++    def _track(self, sock, role):
++        if self.audit is not None:
++            try:
++                self.audit.duplicate(self.current, sock, role)
++            except Exception:
++                pass  # Diagnostics must not change the stream.
++
++    def _failure(self, sock, exc):
++        if self.audit is not None:
++            try:
++                self.audit.failure(sock, exc)
++            except Exception:
++                pass
++
++    def __getattr__(self, name):
++        return getattr(self.current, name)
++
++    def makefile(self, mode, buffering=-1):
++        if mode != "rb":
++            return self.current.makefile(mode, buffering)
++        raw = _Reader(self)
++        if buffering == 0:
++            return raw
++        return io.BufferedReader(raw, io.DEFAULT_BUFFER_SIZE if buffering < 0 else buffering)
++
++    def _matches(self, sock):
++        if sock.getsockname() != self.addresses[0]:
++            return False
++        try:
++            return sock.getpeername() == self.addresses[1]
++        except OSError as exc:
++            # After a reset Darwin reports EINVAL, Linux ENOTCONN.
++            # Let recv deliver the pending reset and close both references.
++            if exc.errno in (errno.ENOTCONN, errno.EINVAL):
++                return True
++            raise
++
++    def _duplicate(self):
++        if os.name != "posix":
++            return self.current.dup()
++        # socket.dup() can leak its new fd if wrapping a reused file fails.
++        # Check the duplicate, not the original number, to avoid a reuse race.
++        fd = os.dup(self.current.fileno())
++        try:
++            if not stat.S_ISSOCK(os.fstat(fd).st_mode):
++                raise OSError(errno.ENOTSOCK, "accepted descriptor is no longer a socket")
++        except BaseException:
++            os.close(fd)
++            raise
++        pinned = socket.socket(fileno=fd)
++        pinned.settimeout(self.current.gettimeout())
++        return pinned
++
++    @contextmanager
++    def _pinned(self):
++        # Pin the open file description before checking the TCP endpoints.
++        # A later reuse of the original fd cannot redirect this read.
++        pinned = self._duplicate()
++        try:
++            if not self._matches(pinned):
++                raise OSError(errno.EBADF, "accepted socket replaced")
++        except BaseException:
++            pinned.close()
++            raise
++        self._track(pinned, "pinned")
++        operation_failed = False
++        try:
++            yield pinned
++        except OSError as exc:
++            self._failure(pinned, exc)
++            operation_failed = True
++            raise
++        finally:
++            # A close error must never cause a successful recv to be repeated:
++            # those bytes have already been consumed from this byte stream.
++            self._release(pinned, report_loss=not operation_failed)
++
++    def sendall(self, data, flags=0):
++        with self._pinned() as pinned:
++            pinned.sendall(data, flags)
++
++    def recv(self, size, flags=0):
++        with self._pinned() as pinned:
++            return pinned.recv(size, flags)
++
++    def shutdown(self, how):
++        with self._pinned() as pinned:
++            pinned.shutdown(how)
++
++    def _read(self, buffer):
++        with self._pinned() as pinned:
++            return pinned.recv_into(buffer)
++
++    def read_into(self, buffer):
++        try:
++            return self._read(buffer)
++        except OSError as exc:
++            if exc.errno not in (errno.EBADF, errno.ENOTSOCK) or self.reserve is None:
++                raise
++            lost = self.current
++            self._failure(lost, exc)
++            timeout = lost.gettimeout()
++            self.current, self.reserve = self.reserve, None
++            self._release(lost)
++            if not self._matches(self.current):
++                raise
++            self.current.settimeout(timeout)
++            return self._read(buffer)
++
++    def _release(self, sock, report_loss=False):
++        if sock.fileno() < 0:
++            return
++        try:
++            owned = self._matches(sock)
++            if not owned:
++                raise OSError(errno.EBADF, "socket was replaced")
++        except OSError as exc:
++            if exc.errno in (errno.EBADF, errno.ENOTSOCK):
++                if report_loss:
++                    self._failure(sock, exc)
++                sock.detach()
++                return
++        try:
++            sock.close()
++        except OSError as exc:
++            if exc.errno not in (errno.EBADF, errno.ENOTSOCK):
++                raise
++            self._failure(sock, exc)
++
++    def close(self):
++        try:
++            self._release(self.current)
++        finally:
++            if self.reserve is not None:
++                self._release(self.reserve)
 diff --git a/terminal/serve/responses.py b/terminal/serve/responses.py
 index e648d4104..4f0206763 100644
 --- a/terminal/serve/responses.py
@@ -1922,7 +2130,7 @@ index e648d4104..4f0206763 100644
      if choice == "none":
          return None, names, skipped
 diff --git a/terminal/serve/server.py b/terminal/serve/server.py
-index 5c95a72fc..9ae8f1499 100644
+index 5c95a72fc..349ba1f36 100644
 --- a/terminal/serve/server.py
 +++ b/terminal/serve/server.py
 @@ -398,6 +398,7 @@ from serve import launch_identity  # noqa: E402
@@ -2077,7 +2285,33 @@ index 5c95a72fc..9ae8f1499 100644
      def set_family(self, family: str | None) -> None:
          """The model family (None: the Qwen form this server was written for)."""
          self.family = family
-@@ -6011,7 +6101,9 @@ class Service:
+@@ -4997,13 +5087,22 @@ class Service:
+             return self.admission_reserved
+ 
+     def cancel_owned_requests(self) -> int:
+-        """Cancel only requests admitted by this Service, never unrelated GPU work."""
++        """Cancel only requests admitted by this Service, never unrelated GPU work.  A request still running is marked
++        as cancelled by the server (server_cancelled): its client may still be waiting, so it is told so (a 503 or an
++        error event), never given the text so far as if it were the whole answer."""
+         with self.status_lock:
+             active = list(self.active_cancels)
+-        for cancel in active:
+-            cancel.set()
++            for cancel in active:
++                if not cancel.is_set():                  # (one its client already left stays the client's)
++                    cancel._strata_server_cancel = True
++                cancel.set()
+         return len(active)
+ 
++    def stopping(self) -> ServerStopping:
++        """The error for a request the server cancelled while its client may still be waiting."""
++        return ServerStopping("this instance is draining; retry against the next instance" if self.draining
++                              else "the server cancelled this request; retry it")
++
+     def slot_action(self, slot: str, action: str, filename) -> tuple[int, dict]:
+         """llama-server's POST /slots/{id}?action=save|restore {"filename": ...}: the conversation the engine holds,
+         to or from a file in slot_save_path.  -> (HTTP status, body)."""
+@@ -6011,7 +6110,9 @@ class Service:
              "service": "strata", "model": self.model,
              "loaded": self.loaded(), "auto_load": hasattr(self.engine, "restart"),
              "structured_output": {"formats": ["json_object", "json_schema"], "method": "prompt_and_validate",
@@ -2088,7 +2322,7 @@ index 5c95a72fc..9ae8f1499 100644
              "engine": (getattr(self.engine, "info", {}) or {}).get("version"),
              "started": int(self.started_at), "uptime_s": int(time.time() - self.started_at),
              "cache_max_tokens": ctx,
-@@ -6687,7 +6779,8 @@ class Service:
+@@ -6687,7 +6788,8 @@ class Service:
              return out
          forced_text = force                             # (a): the retry opens a forced call again (tool_choice)
          opening = []                                    # without thinking the prompt ends with the forced opening:
@@ -2098,7 +2332,7 @@ index 5c95a72fc..9ae8f1499 100644
              opening, force = parser.feed(force), None
          tail = ""                                       # the last characters written (the newlines before a call)
          answered, close_retried = False, False          # #1053: content or a call came out; the thinking was closed
-@@ -6825,6 +6918,7 @@ class Service:
+@@ -6825,6 +6927,7 @@ class Service:
                          hold_end = te[0] if len(te) == 1 else None
                      for ev in opening:
                          yield "event", ev
@@ -2106,7 +2340,7 @@ index 5c95a72fc..9ae8f1499 100644
                      pass_n = 0      # (the passes of this request sent so far)
                      while True:
                          segment_before = getattr(self.engine, "last", None)
-@@ -7051,6 +7145,8 @@ class Service:
+@@ -7051,6 +7154,8 @@ class Service:
                                      for ev in evs:
                                          yield "event", ev
                                  prompt = prompt + seg + extra
@@ -2115,7 +2349,7 @@ index 5c95a72fc..9ae8f1499 100644
                                  finish = "length"
                                  continue
                          if (held and not (wrap or opens) and not cancel.is_set() and finish != "stop" and not repeated
-@@ -7162,6 +7258,8 @@ class Service:
+@@ -7162,6 +7267,8 @@ class Service:
                              finish = "stop"
                              break
                          prompt = prompt + seg + extra
@@ -2124,7 +2358,48 @@ index 5c95a72fc..9ae8f1499 100644
                      if cancel.is_set():
                          finish = "cancel"
                      elif looped:
-@@ -7673,6 +7771,12 @@ def structured_chunks(chunks, validator):
+@@ -7263,7 +7370,8 @@ class Service:
+                             print(f"[strata] done: {n} tokens in {el:.0f} s ({rate_txt}) "
+                                   f"({finish}, cancel={cancel.is_set()}{why_msg}){hit_msg} "
+                                   f"[request {request_id}, {time.strftime('%Y-%m-%d %H:%M:%S')}]", flush=True)
+-                            if finish == "length" and parser.state in ("reasoning", "rcall"):   # #530
++                            if (finish == "length" and not (repeated or looped) and n >= max_new
++                                    and parser.state in ("reasoning", "rcall")):   # #530 (a repetition stop is no budget)
+                                 print("[strata] the reply reached max tokens while still thinking, so it has no "
+                                       "answer: a thinking budget (reasoning_budget_tokens, in the request or in "
+                                       "strata-<model>.json for every request) leaves room to answer", flush=True)
+@@ -7510,6 +7618,19 @@ def run_with_mcp(svc: Service, hub, messages, tools, kw, ids, thinking, max_new,
+     yield "done", {**done, "completion_tokens": total, "prompt_tokens": len(ids)}
+ 
+ 
++def server_cancelled(cancel) -> bool:
++    """The server ended this request (Service.cancel_owned_requests, at a drain deadline), not its client: the client
++    may still be waiting for an answer and is told the request failed."""
++    return bool(getattr(cancel, "_strata_server_cancel", False))
++
++
++def client_left(cancel) -> bool:
++    """The client ended this request (Service.note_client_disconnect: the watcher saw it hang up, or a write failed):
++    nothing is written to it any more."""
++    return (cancel is not None and cancel.is_set() and not server_cancelled(cancel)
++            and getattr(cancel, "_strata_cancel_why", None) is not None)
++
++
+ # ------------------------------------------------------------------------------------------------ OpenAI
+ 
+ 
+@@ -7609,6 +7730,10 @@ def openai_chunks(svc: Service, req: dict, ids, thinking, tools, max_new, cancel
+                                                           "arguments": json.dumps(ev.call.arguments, ensure_ascii=False)}}]})
+                 calls += 1
+         else:
++            if x["finish"] == "cancel" and client_left(cancel):
++                raise ClientGone()                 # no reply to a client that left
++            if x["finish"] == "cancel" and server_cancelled(cancel):
++                raise svc.stopping()               # a 503 or the stream's error object, never a cut-off "stop"
+             answered_done = True
+             # a streamed call without its final tool_call is one the output ended inside: not "tool_calls" (#211)
+             yield from first()                     # an empty answer still opens with the role
+@@ -7673,6 +7798,12 @@ def structured_chunks(chunks, validator):
              return
          result = openai_collect(buffered)
          choice = result["choices"][0]
@@ -2137,7 +2412,33 @@ index 5c95a72fc..9ae8f1499 100644
          content = validated_json(choice["message"]["content"], validator, choice["finish_reason"])
          # logprobs: the entries spell what the model wrote, which this function replaces with the
          # canonical JSON.  `_structured_logprobs` gives back the form the tokens spell, or None.
-@@ -9024,11 +9128,16 @@ def make_handler(svc: Service):
+@@ -7750,6 +7881,10 @@ def anthropic_events(svc: Service, req: dict, ids, thinking, tools, max_new, can
+                 yield "content_block_delta", {"type": "content_block_delta", "index": index, "delta": {
+                     "type": "input_json_delta", "partial_json": json.dumps(ev.call.arguments, ensure_ascii=False)}}
+         else:
++            if x["finish"] == "cancel" and client_left(cancel):
++                raise ClientGone()                 # no reply to a client that left
++            if x["finish"] == "cancel" and server_cancelled(cancel):
++                raise svc.stopping()               # a 503 or an error event, never a cut-off "end_turn"
+             if open_kind is not None:
+                 yield close()
+             stop = "stop_sequence" if x.get("stop_sequence") is not None else \
+@@ -8691,8 +8826,13 @@ def make_handler(svc: Service):
+             except EngineStuck as e:                         # an unload or restart that could not end the engine
+                 self._json(503, {"error": {"type": "server_error", "message": str(e)}})
+ 
++            except ServerStopping as e:                      # the server cancelled it before the answer started
++                self._server_stopped(path, e)
+             except ClientGone:                               # #1999: the client left while the request was prepared
+-                self._note(outcome="disconnected")
++                if server_cancelled(self.cancel_event):      # ... or the server cancelled it: the client still waits
++                    self._server_stopped(path, svc.stopping())
++                else:
++                    self._note(outcome="disconnected")
+             except (ConnectionError, TimeoutError):
+                 self._note(outcome="disconnected")
+                 raise                                        # as before #332: the server's own handling
+@@ -9024,11 +9164,16 @@ def make_handler(svc: Service):
              if tool_choice_of(req.get("tool_choice"))[0] == "none":   # as the Responses route: no tools are offered
                  tools = None
              force = svc.force_text(forced_call(req.get("tool_choice"), tools))      # a bad value is a 400 before anything is sent
@@ -2156,6 +2457,354 @@ index 5c95a72fc..9ae8f1499 100644
                  raise ValueError("structured response_format with MCP is not supported")
              svc.load()
              limit_new = token_limit(req.get("max_completion_tokens"), "max_completion_tokens")
+@@ -9122,6 +9267,8 @@ def make_handler(svc: Service):
+                 self._chat_failed(str(e))   # headers are sent, so no 400 now
+             except (GpuBusy, EngineStarting, EngineStuck, ModelBusy) as e:
+                 self._chat_failed(str(e))   # _post's handler would write HTTP into the stream's body
++            except ServerStopping as e:                      # the server cancelled it: no finish_reason, an error
++                self._chat_failed(str(e), "server_error", self._stopping_code())
+             except ClientGone:
+                 raise
+             except Exception:                                # no silent end: the client would take it for a whole answer
+@@ -9133,6 +9280,20 @@ def make_handler(svc: Service):
+             print("[strata] error in a started stream:\n" + traceback.format_exc(), flush=True)
+             return "the server failed while answering; the server's log has the details"
+ 
++        def _stopping_code(self):
++            return "server_draining" if svc.draining else "server_error"
++
++        def _server_stopped(self, path, e):
++            """A request the server cancelled before its answer started: a 503 the client can retry, in the route's
++            error format.  Once the answer has started the route's stream says it with its own error event."""
++            error = {"type": "server_error", "code": self._stopping_code(), "message": str(e)}
++            self._note(error=error)
++            if getattr(self, "answer_started", False):
++                return
++            body = responses_error_body(str(e), "server_error", code=error["code"]) if path == "/v1/responses" \
++                else {"error": error}
++            self._json(503, body, retry_after=1)
++
+         def _chat_failed(self, message, kind="server_error", code=None):
+             """A chat stream that cannot finish: the error object, then [DONE] (#5633).  No chunk with a made-up
+             finish_reason: "error" is outside OpenAI's list and strict clients reject the chunk; the OpenAI SDKs raise
+@@ -9173,6 +9334,8 @@ def make_handler(svc: Service):
+             try:
+                 ids, thinking, tools, max_new, asm, validator, req, force = self._responses_prepare(req, cancel)
+             except ClientGone:
++                if server_cancelled(cancel):                 # the server cancelled it: the client still waits
++                    return self._server_stopped("/v1/responses", svc.stopping())
+                 self._note(outcome="disconnected")
+                 return
+             except ResponsesError as e:
+@@ -9185,7 +9348,19 @@ def make_handler(svc: Service):
+                                   headers={"Retry-After": int(ra)} if ra else None)
+ 
+             def check(text, finish):
+-                return validated_json(text, validator, finish)
++                try:
++                    return validated_json(text, validator, finish)
++                except StructuredOutputError:
++                    # STRATA_SOCKET_DIAGNOSTICS: a rejected answer is an output failure on an intact connection
++                    audit = getattr(self.server, "socket_diagnostics", None)
++                    if audit is not None and not req.get("stream"):
++                        try:
++                            audit.emit({"event": "strata_structured_output_failed", "at_ns": time.time_ns(),
++                                        "http_status": 502, "peer_port": self.client_address[1],
++                                        "finish": finish if finish in ("length", "stop") else "other"})
++                        except Exception:
++                            pass                             # the diagnostic cannot change the response
++                    raise
+ 
+             def events():
+                 yield from asm.start()
+@@ -9207,12 +9382,15 @@ def make_handler(svc: Service):
+                         done = x
+                 if done is not None and done["finish"] != "cancel" and not cancel.is_set():
+                     yield from asm.finish(done, check)
++                elif client_left(cancel):
++                    raise ClientGone()                       # nothing is written to a client that left
+                 elif cancel.is_set() or (done or {}).get("finish") == "cancel":
+                     # no final event exists: collect() must not read the last delta as the answer, a stream must not
+-                    # end without response.failed.  Cancelled by cancel_owned_requests, or by a client that left
+-                    if svc.draining:
+-                        raise ServerStopping("this instance is draining; retry against the next instance")
+-                    raise ClientGone()
++                    # end without response.failed.  Cancelled by the server (cancel_owned_requests) or by the engine
++                    raise svc.stopping()
++                else:                                        # no done at all: never a delta taken for the answer
++                    raise ResponsesError("generation ended without a final result", code="server_error",
++                                         status=500, kind="server_error")
+             items = self._capture(events(), "responses")
+             if not req.get("stream"):
+                 try:
+@@ -9224,7 +9402,7 @@ def make_handler(svc: Service):
+                     return self._json(429, responses_error_body(str(e), "server_error",
+                                                                 code="queue_wait_timeout"), retry_after=1)
+                 except ServerStopping as e:                  # as a request refused while draining
+-                    return self._json(503, responses_error_body(str(e), "server_error", code="server_draining"),
++                    return self._json(503, responses_error_body(str(e), "server_error", code=self._stopping_code()),
+                                       retry_after=1)
+                 except EngineDied as e:
+                     return self._json(503, responses_error_body(died_note(e), "server_error",
+@@ -9447,6 +9625,8 @@ def make_handler(svc: Service):
+                 self.wfile.write(b"event: error\ndata: " + json.dumps(err).encode() + b"\n\n")
+             except (GpuBusy, EngineStarting, EngineStuck, ModelBusy) as e:   # _post would write HTTP into the stream's body
+                 self._anthropic_failed(str(e), "overloaded_error" if isinstance(e, GpuBusy) else "api_error")
++            except ServerStopping as e:                      # the server cancelled it: an error event, no message_stop
++                self._anthropic_failed(str(e), "api_error")
+             except ClientGone:
+                 raise
+             except Exception:                                # no silent end: the client would take it for a whole answer
+diff --git a/terminal/serve/server_parts/http_api.py b/terminal/serve/server_parts/http_api.py
+index f509bfacd..4bc4073c2 100644
+--- a/terminal/serve/server_parts/http_api.py
++++ b/terminal/serve/server_parts/http_api.py
+@@ -17,6 +17,8 @@ from strata_control import reader_room
+ from strata_control import hipblaslt_tuning
+ 
+ from serve.server_parts.base import LOOPBACK_NAMES
++from serve import socket_lifecycle
++from serve.guarded_connection import GuardedConnection
+ 
+ 
+ class BadBody(Exception):
+@@ -45,6 +47,7 @@ class Server(ThreadingHTTPServer):
+     request_queue_size = max(5, int(os.environ.get("STRATA_HTTP_BACKLOG") or 256))
+ 
+     def __init__(self, server_address, RequestHandlerClass, bind_and_activate=True):
++        self.socket_diagnostics = socket_lifecycle.diagnostics()     # STRATA_SOCKET_DIAGNOSTICS=1, else None
+         if ":" in server_address[0]:
+             self.address_family = socket.AF_INET6
+         super().__init__(server_address, RequestHandlerClass, bind_and_activate)
+@@ -55,7 +58,27 @@ class Server(ThreadingHTTPServer):
+         socketserver.TCPServer.server_bind(self)
+         self.server_name, self.server_port = self.server_address[:2]
+ 
++    def get_request(self):
++        request, peer = super().get_request()
++        audit = self.socket_diagnostics
++        if audit is not None:
++            audit.accepted(request, peer)
++        if os.environ.get("STRATA_GUARD_HTTP_READS") == "1":
++            # an accepted socket keeps a reserve descriptor: a read whose descriptor was lost (EBADF, #6259) goes on
++            # on the same connection; nothing reconnects and no request is replayed (serve/guarded_connection.py)
++            try:
++                request = GuardedConnection(request, audit)
++            except OSError:
++                pass                                     # the spare descriptor is optional under resource pressure
++        return request, peer
++
+     def handle_error(self, request, client_address):
++        audit = getattr(self, "socket_diagnostics", None)
++        if audit is not None:
++            try:
++                audit.failure(request.current if isinstance(request, GuardedConnection) else request, sys.exc_info()[1])
++            except Exception:
++                pass                                     # the diagnostic cannot replace normal error handling
+         if not isinstance(sys.exc_info()[1], ConnectionError):   # a client that hangs up needs no stack trace
+             super().handle_error(request, client_address)
+ 
+diff --git a/terminal/serve/socket_lifecycle.py b/terminal/serve/socket_lifecycle.py
+new file mode 100644
+index 000000000..4b52fb02f
+--- /dev/null
++++ b/terminal/serve/socket_lifecycle.py
+@@ -0,0 +1,195 @@
++"""Bounded, opt-in diagnostics for accepted HTTP sockets; never record payloads."""
++from __future__ import annotations
++
++from collections import deque
++from datetime import datetime, timezone
++import errno
++import json
++from itertools import islice
++import os
++import socket
++import stat
++import sys
++import threading
++import time
++import traceback
++import weakref
++
++
++def _frames(frames):
++    # No linecache lookups, source text, locals or new descriptors while recording a close.
++    return [{'file': frame.f_code.co_filename, 'line': line, 'function': frame.f_code.co_name}
++            for frame, line in frames]
++
++
++class SocketLifecycle:
++    def __init__(self, emit=None):
++        self.emit = emit or (lambda value: print(json.dumps(value), file=sys.stderr, flush=True))
++        self.lock = threading.RLock()
++        self.events = deque(maxlen=256)
++        self.by_id = {}
++        self.by_fd = {}
++        self.refs = {}
++        self.sequence = 0
++        self.originals = None
++
++    def _record(self, operation, obj=None, fd=None):
++        with self.lock:
++            if obj is not None:
++                owned = self.by_id.get(id(obj))
++                current_fd = obj.fileno()
++                if owned is None or self.refs.get(id(obj), lambda: None)() is not obj:
++                    # An alias created with socket(fileno=...) can invalidate the accepted object.
++                    owned = self.by_fd.get(current_fd)
++                    if owned is None or current_fd < 0:
++                        return
++                fd = current_fd if current_fd >= 0 else owned.get('tracked_fd', owned['accepted_fd'])
++            else:
++                owned = self.by_fd.get(fd)
++                if owned is None:
++                    return
++            entry = {'operation': operation, 'at_ns': time.time_ns(), 'fd': fd,
++                     'accepted_sequence': owned['sequence'], 'socket_id': id(obj) if obj is not None else None,
++                     'thread': threading.current_thread().name, 'native_thread': threading.get_native_id(),
++                     'stack': _frames(islice(traceback.walk_stack(sys._getframe(1)), 9))[::-1]}
++            self.events.append(entry)
++            return entry
++
++    def accepted(self, obj, peer):
++        fd = obj.fileno()
++        with self.lock:
++            self.sequence += 1
++            owned = {'sequence': self.sequence, 'accepted_fd': fd, 'peer': list(peer[:2]),
++                     'socket_id': id(obj), 'accepted_at_ns': time.time_ns(),
++                     'accepted_native_thread': threading.get_native_id()}
++            self._track(obj, fd, owned)
++            self.events.append({'operation': 'accepted', **owned})
++
++    def duplicate(self, parent, obj, role):
++        with self.lock:
++            owned = self.by_id.get(id(parent))
++            if owned is None:
++                return
++            fd = obj.fileno()
++            self._track(obj, fd, {**owned, 'role': role, 'tracked_fd': fd, 'tracked_id': id(obj)})
++
++    def _track(self, obj, fd, owned):
++        socket_id = id(obj)
++
++        def forget(ref):
++            with self.lock:
++                if self.refs.get(socket_id) is ref:
++                    del self.refs[socket_id]
++                    del self.by_id[socket_id]
++                if self.by_fd.get(fd) is owned:
++                    del self.by_fd[fd]
++
++        self.by_id[socket_id] = owned
++        self.refs[socket_id] = weakref.ref(obj, forget)
++        self.by_fd[fd] = owned
++
++    def failure(self, obj, error):
++        if getattr(error, '_strata_reported', False):
++            return
++        if not isinstance(error, OSError) or error.errno not in (errno.EBADF, errno.ENOTSOCK):
++            return
++        fd = obj.fileno()
++        with self.lock:
++            owned = self.by_id.get(id(obj))
++            if owned is None:
++                return
++            accepted_fd = owned['accepted_fd']
++            related = {accepted_fd, owned.get('tracked_fd', accepted_fd)}
++            recent = [dict(e) for e in self.events
++                      if e.get('fd', e.get('accepted_fd')) in related
++                      or e.get('accepted_sequence') == owned['sequence']][-24:]
++            report = {'event': 'strata_socket_failure', 'at': datetime.now(timezone.utc).isoformat(),
++                      'errno': error.errno, 'fd': fd, 'socket_closed': bool(getattr(obj, '_closed', False)),
++                      'owner': dict(owned), 'recent_events': recent, 'native_thread': threading.get_native_id(),
++                      'failure_stack': _frames(islice(traceback.walk_tb(error.__traceback__), 12))}
++        try:
++            info = os.fstat(fd)
++            report['fd_valid'] = True
++            report['fd_is_socket'] = stat.S_ISSOCK(info.st_mode)
++        except OSError as exc:
++            report['fd_valid'] = False
++            report['fd_errno'] = exc.errno
++        # A valid descriptor may already refer to another accepted connection.
++        if report.get('fd_is_socket'):
++            try:
++                peer = obj.getpeername()
++                if isinstance(peer, tuple):
++                    report['peer_matches'] = list(peer[:2]) == owned['peer']
++            except OSError as exc:
++                report['peer_errno'] = exc.errno
++            if sys.platform == 'darwin':
++                # Apple XNU bsd/sys/socket_private.h: SO_ISDEFUNCT. Read only.
++                # SO_ERROR would consume a pending error and change the observed stream.
++                try:
++                    report['darwin_defunct'] = bool(obj.getsockopt(socket.SOL_SOCKET, 0x1101))
++                except OSError as exc:
++                    report['darwin_query_errno'] = exc.errno
++        self.emit(report)
++        error._strata_reported = True
++
++    def _invoke(self, operation, call, args, kwargs, *, obj=None, fd=None):
++        try:
++            event = self._record(operation, obj=obj, fd=fd)
++        except Exception:
++            event = None  # Diagnostics must not prevent the original operation.
++        if event is None:
++            return call(*args, **kwargs)
++        try:
++            value = call(*args, **kwargs)
++        except BaseException as exc:
++            with self.lock:
++                event.update(outcome='failed', finished_ns=time.time_ns(), errno=getattr(exc, 'errno', None))
++            raise
++        with self.lock:
++            event.update(outcome='returned', finished_ns=time.time_ns())
++        return value
++
++    def install(self):
++        if self.originals is not None:
++            return
++        old_close, old_real_close, old_os_close = socket.socket.close, socket.socket._real_close, os.close
++        old_detach, old_socket_close, old_dup2 = socket.socket.detach, socket.close, os.dup2
++        self.originals = old_close, old_real_close, old_os_close, old_detach, old_socket_close, old_dup2
++
++        # A returned socket.close() alone need not release a descriptor held by a file object.
++        def close(obj, *args, **kwargs):
++            return self._invoke('socket_close', old_close, (obj, *args), kwargs, obj=obj)
++        def real_close(obj, *args, **kwargs):
++            return self._invoke('socket_real_close', old_real_close, (obj, *args), kwargs, obj=obj)
++        def os_close(fd, *args, **kwargs):
++            return self._invoke('os_close', old_os_close, (fd, *args), kwargs, fd=fd)
++        def detach(obj, *args, **kwargs):
++            return self._invoke('socket_detach', old_detach, (obj, *args), kwargs, obj=obj)
++        def socket_close(fd, *args, **kwargs):
++            return self._invoke('socket_close_fd', old_socket_close, (fd, *args), kwargs, fd=fd)
++        def dup2(fd, fd2, *args, **kwargs):
++            return self._invoke('os_dup2_target', old_dup2, (fd, fd2, *args), kwargs, fd=fd2)
++        socket.socket.close, socket.socket._real_close, os.close = close, real_close, os_close
++        socket.socket.detach, socket.close, os.dup2 = detach, socket_close, dup2
++
++    def uninstall(self):
++        if self.originals is not None:
++            (socket.socket.close, socket.socket._real_close, os.close,
++             socket.socket.detach, socket.close, os.dup2) = self.originals
++            self.originals = None
++
++
++def enabled():
++    return os.environ.get('STRATA_SOCKET_DIAGNOSTICS') == '1'
++
++
++_instance = None
++
++def diagnostics():
++    global _instance
++    if not enabled():
++        return None
++    if _instance is None:
++        _instance = SocketLifecycle()
++        _instance.install()
++    return _instance
 diff --git a/terminal/serve/structured.py b/terminal/serve/structured.py
 index 959904fc3..9551e22a4 100644
 --- a/terminal/serve/structured.py
@@ -2175,6 +2824,193 @@ index 959904fc3..9551e22a4 100644
      if kind == "json_object":
          schema = {"type": "object"}
          modules = None                 # the standard library is enough for "one JSON object"
+diff --git a/terminal/serve/test_cancel_answers.py b/terminal/serve/test_cancel_answers.py
+new file mode 100644
+index 000000000..a44d32d22
+--- /dev/null
++++ b/terminal/serve/test_cancel_answers.py
+@@ -0,0 +1,181 @@
++"""A request the server cancels (the drain deadline, --shutdown-timeout) always gets an explicit answer on every API
++route: HTTP 503 with Retry-After before the answer started, an error event after it.  It never ends as a successful
++reply whose text was cut off, and it never ends without a reply.  A client that hung up gets no write at all."""
++from __future__ import annotations
++
++import contextlib
++import http.client
++import io
++import json
++import socket
++import sys
++import threading
++import time
++import unittest
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
++from serve.server import ByteTokenizer, Service, serve  # noqa: E402
++from serve.server_parts.engines import ClientGone  # noqa: E402
++from serve.test_responses import TEMPLATE, HeldEngine  # noqa: E402
++
++CHAT = {"messages": [{"role": "user", "content": "hi"}], "reasoning_effort": "none", "max_tokens": 64}
++ANTHROPIC = {"model": "m", "max_tokens": 64, "messages": [{"role": "user", "content": "hi"}]}
++
++
++class CancelledByTheServer(unittest.TestCase):
++    script = "</think>\n\nThe file says before."
++
++    def setUp(self):
++        self.tok = ByteTokenizer()
++        self.engine = HeldEngine(self.tok, self.script, max_context=16384)
++        self.svc = Service(self.engine, self.tok, TEMPLATE)
++        self.httpd = serve(self.svc, port=0)
++        self.port = self.httpd.server_address[1]
++
++    def tearDown(self):
++        self.engine.release.set()
++        self.httpd.shutdown()
++        self.httpd.server_close()
++
++    def post(self, path, body):
++        """(status, Retry-After, raw body)."""
++        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
++        try:
++            with contextlib.redirect_stdout(io.StringIO()):
++                c.request("POST", path, body=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
++                r = c.getresponse()
++                return r.status, r.getheader("Retry-After"), r.read().decode()
++        finally:
++            c.close()
++
++    def stop_during(self, path, body, drain=True):
++        """post() and, while the engine holds the answer, run the shutdown's steps (as at a drain deadline)."""
++        seen = {}
++
++        def stop():
++            self.engine.holding.wait(30)
++            if drain:
++                self.svc.begin_drain()
++            seen["cancelled"] = self.svc.cancel_owned_requests()
++        t = threading.Thread(target=stop)
++        t.start()
++        try:
++            result = self.post(path, body)
++        finally:
++            t.join()
++        self.assertEqual(seen, {"cancelled": 1})
++        return result
++
++    def assert_unavailable(self, status, retry_after, raw, code="server_draining"):
++        self.assertEqual(status, 503, raw)
++        self.assertEqual(retry_after, "1")
++        body = json.loads(raw)
++        self.assertEqual(body["error"]["type"], "server_error")
++        self.assertEqual(body["error"]["code"], code)
++        self.assertNotIn("choices", body)
++        self.assertNotIn("content", body)
++
++    # ---------------------------------------------------------------- /v1/chat/completions
++    def test_chat_cancelled_mid_answer_is_a_503_not_a_cut_off_reply(self):
++        self.assert_unavailable(*self.stop_during("/v1/chat/completions", CHAT))
++
++    def test_chat_cancelled_before_the_first_token(self):
++        self.engine.tokens = 0
++        self.assert_unavailable(*self.stop_during("/v1/chat/completions", CHAT))
++
++    def test_chat_cancelled_without_a_drain_names_no_drain(self):
++        status, retry_after, raw = self.stop_during("/v1/chat/completions", CHAT, drain=False)
++        self.assert_unavailable(status, retry_after, raw, code="server_error")
++        self.assertNotIn("draining", json.loads(raw)["error"]["message"])
++
++    def test_chat_stream_cancelled_mid_answer_ends_with_an_error(self):
++        status, _, raw = self.stop_during("/v1/chat/completions", {**CHAT, "stream": True})
++        self.assertEqual(status, 200)
++        data = [json.loads(line[len("data: "):]) for line in raw.splitlines()
++                if line.startswith("data: ") and line != "data: [DONE]"]
++        self.assertEqual(data[-1]["error"]["code"], "server_draining")
++        self.assertIn("draining", data[-1]["error"]["message"])
++        finishes = [c["choices"][0].get("finish_reason") for c in data if c.get("choices")]
++        self.assertFalse([f for f in finishes if f], finishes)  # no finish_reason that claims a whole answer
++        self.assertTrue(raw.rstrip().endswith("data: [DONE]"))
++
++    # ---------------------------------------------------------------- /v1/messages
++    def test_anthropic_cancelled_mid_answer_is_a_503_not_a_cut_off_reply(self):
++        self.assert_unavailable(*self.stop_during("/v1/messages", ANTHROPIC))
++
++    def test_anthropic_stream_cancelled_mid_answer_ends_with_an_error_event(self):
++        status, _, raw = self.stop_during("/v1/messages", {**ANTHROPIC, "stream": True})
++        self.assertEqual(status, 200)
++        events = [block.splitlines() for block in raw.split("\n\n") if block.startswith("event: ")]
++        names = [lines[0][len("event: "):] for lines in events]
++        self.assertEqual(names[-1], "error", names)
++        self.assertNotIn("message_stop", names)
++        self.assertIn("draining", json.loads(events[-1][1][len("data: "):])["error"]["message"])
++
++    # ---------------------------------------------------------------- /v1/responses
++    def test_responses_cancelled_without_a_drain_is_a_503(self):
++        status, retry_after, raw = self.stop_during("/v1/responses", {"input": "hi", "reasoning": {"effort": "none"}},
++                                                    drain=False)
++        self.assert_unavailable(status, retry_after, raw, code="server_error")
++        self.assertNotIn("output", json.loads(raw))
++
++    def test_responses_without_a_final_result_is_a_500(self):
++        def run(*args):
++            yield "event", __import__("serve.responses", fromlist=["Event"]).Event("content", "partial")
++        self.svc.run = run
++        status, _, raw = self.post("/v1/responses", {"input": "hi"})
++        self.assertEqual(status, 500, raw)
++        body = json.loads(raw)
++        self.assertEqual(body["error"]["type"], "server_error")
++        self.assertIn("without a final result", body["error"]["message"])
++        self.assertNotIn("output", body)
++
++    # ---------------------------------------------------------------- while the request is prepared
++    def test_a_cancel_while_the_request_is_prepared_is_answered(self):
++        def cancelled_prepare(*args, **kw):
++            self.svc.begin_drain()      # (the request was admitted before the drain began)
++            self.svc.cancel_owned_requests()
++            raise ClientGone()          # what a picture download or encode does when its request is cancelled
++        for path, body in (("/v1/chat/completions", CHAT), ("/v1/messages", ANTHROPIC),
++                           ("/v1/responses", {"input": "hi"})):
++            with self.subTest(path=path):
++                self.tearDown()
++                self.setUp()            # a fresh server: the previous case left this one draining
++                self.svc.prepare = cancelled_prepare
++                self.assert_unavailable(*self.post(path, body))
++
++    # ---------------------------------------------------------------- a client that hangs up
++    def hang_up(self, path, body, draining):
++        """A client sends a request and closes its socket while the engine holds it -> (raw reply, monitor state)."""
++        self.svc.api_monitor = True
++        data = json.dumps(body).encode()
++        with contextlib.redirect_stdout(io.StringIO()):
++            with socket.create_connection(("127.0.0.1", self.port), timeout=30) as s:
++                s.sendall(f"POST {path} HTTP/1.1\r\nContent-Type: application/json\r\n"
++                          f"Content-Length: {len(data)}\r\n\r\n".encode() + data)
++                self.assertTrue(self.engine.holding.wait(30))
++                if draining:
++                    self.svc.begin_drain()
++                s.shutdown(socket.SHUT_WR)
++                reply = s.recv(65536)
++            self.assertEqual(self.svc.wait_for_drain(30), 0)
++            deadline = time.monotonic() + 30
++            while "finished_at" not in self.svc.request_records()[0] and time.monotonic() < deadline:
++                time.sleep(0.01)
++        return reply, self.svc.request_records()[0]["state"]
++
++    def test_a_client_that_hangs_up_gets_no_write_on_any_route(self):
++        for path, body in (("/v1/chat/completions", CHAT), ("/v1/messages", ANTHROPIC),
++                           ("/v1/responses", {"input": "hi", "reasoning": {"effort": "none"}})):
++            for draining in (False, True):
++                with self.subTest(path=path, draining=draining):
++                    self.tearDown()
++                    self.setUp()
++                    reply, state = self.hang_up(path, body, draining)
++                    self.assertEqual(reply, b"")
++                    self.assertEqual(state, "disconnected")
++
++
++if __name__ == "__main__":
++    unittest.main()
 diff --git a/terminal/serve/test_constrain.py b/terminal/serve/test_constrain.py
 new file mode 100644
 index 000000000..844e8a31d
@@ -3167,6 +4003,379 @@ index 000000000..844e8a31d
 +
 +if __name__ == "__main__":
 +    unittest.main()
+diff --git a/terminal/serve/test_guarded_connection.py b/terminal/serve/test_guarded_connection.py
+new file mode 100644
+index 000000000..401d05498
+--- /dev/null
++++ b/terminal/serve/test_guarded_connection.py
+@@ -0,0 +1,206 @@
++import os
++import socket
++import unittest
++
++from serve.guarded_connection import GuardedConnection
++
++
++class GuardedConnectionTests(unittest.TestCase):
++    def setUp(self):
++        self.server, self.client = socket.socketpair()
++        self.addCleanup(self.client.close)
++        self.guard = GuardedConnection(self.server)
++        self.addCleanup(self.guard.close)
++        self.reader = self.guard.makefile("rb", 8)
++        self.addCleanup(self.reader.close)
++
++    def test_loss_after_buffered_header_preserves_exact_body_and_reply(self):
++        self.client.sendall(b"HEAD\nabc")
++        self.assertEqual(self.reader.readline(), b"HEAD\n")
++        os.close(self.server.fileno())
++        self.client.sendall(b"def")
++        self.assertEqual(self.reader.read(6), b"abcdef")
++        self.guard.sendall(b"ok")
++        self.assertEqual(self.client.recv(2), b"ok")
++        self.assertIsNone(self.guard.reserve)
++
++    def test_reassigned_descriptor_cannot_supply_another_requests_bytes(self):
++        with socket.socket() as listener:
++            listener.bind(("127.0.0.1", 0))
++            listener.listen()
++            with socket.create_connection(listener.getsockname()) as client:
++                accepted, _ = listener.accept()
++                guard = GuardedConnection(accepted)
++                self.addCleanup(guard.close)
++                with socket.create_connection(listener.getsockname()) as other:
++                    replacement, _ = listener.accept()
++                    with replacement:
++                        fd = accepted.fileno()
++                        os.dup2(replacement.fileno(), fd)
++                        try:
++                            client.sendall(b"original")
++                            other.sendall(b"unrelated")
++                            with guard.makefile("rb") as reader:
++                                self.assertEqual(reader.read(8), b"original")
++                            guard.close()
++                            os.fstat(fd)
++                            self.assertEqual(replacement.recv(9), b"unrelated")
++                        finally:
++                            if accepted.fileno() == fd:
++                                accepted.detach()
++                            os.close(fd)
++
++    def test_peer_reset_releases_both_descriptors(self):
++        import struct
++        with socket.socket() as listener:
++            listener.bind(("127.0.0.1", 0))
++            listener.listen()
++            with socket.create_connection(listener.getsockname()) as client:
++                accepted, _ = listener.accept()
++                guard = GuardedConnection(accepted)
++                descriptors = (accepted.fileno(), guard.reserve.fileno())
++                client.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
++            try:
++                with self.assertRaises(ConnectionResetError):
++                    guard.read_into(bytearray(8))
++            finally:
++                guard.close()
++            for fd in descriptors:
++                with self.assertRaises(OSError):
++                    os.fstat(fd)
++
++    def test_non_socket_reuse_preserves_file_and_reports_loss_without_leaking(self):
++        import errno
++        import sys
++        from serve.socket_lifecycle import SocketLifecycle
++
++        if sys.platform not in ("darwin", "linux"):
++            self.skipTest("requires POSIX descriptor accounting")
++        directory = "/dev/fd" if sys.platform == "darwin" else "/proc/self/fd"
++        reports = []
++        audit = SocketLifecycle(reports.append)
++        audit.accepted(self.server, ("127.0.0.1", 1))
++        self.guard.audit = audit
++        fd = self.server.fileno()
++        with open(os.devnull, "rb") as stream:
++            os.dup2(stream.fileno(), fd)
++        try:
++            before = len(os.listdir(directory))
++            self.client.sendall(b"ok")
++            self.assertEqual(self.reader.read(2), b"ok")
++            self.assertEqual(len(os.listdir(directory)), before)
++            self.assertEqual(len(reports), 1)
++            self.assertEqual(reports[0]["errno"], errno.ENOTSOCK)
++            self.assertFalse(reports[0]["fd_is_socket"])
++            self.guard.close()
++            os.fstat(fd)
++        finally:
++            if self.server.fileno() == fd:
++                self.server.detach()
++            os.close(fd)
++
++    def _record_failures(self):
++        from serve.socket_lifecycle import SocketLifecycle
++        reports = []
++        audit = SocketLifecycle(reports.append)
++        audit.install()
++        self.addCleanup(audit.uninstall)
++        audit.accepted(self.server, ("127.0.0.1", 1))
++        self.guard.audit = audit
++        return reports
++
++    def test_loss_of_the_read_duplicate_identifies_that_descriptor(self):
++        from unittest.mock import patch
++        reports = self._record_failures()
++        server_fd = self.server.fileno()
++        real_recv = socket.socket.recv_into
++        closed = []
++
++        def intercept(sock, *args):
++            if not closed:
++                closed.append(sock.fileno())
++                os.close(closed[0])
++            return real_recv(sock, *args)
++
++        self.client.sendall(b"ok")
++        with patch.object(socket.socket, "recv_into", intercept):
++            self.assertEqual(self.reader.read(2), b"ok")
++        report, = reports
++        self.assertEqual(report["owner"]["accepted_fd"], server_fd)
++        self.assertEqual(report["owner"]["role"], "pinned")
++        self.assertEqual(report["fd"], closed[0])
++        self.assertFalse(report["fd_valid"])
++        self.assertIn("os_close", [e["operation"] for e in report["recent_events"]])
++
++    def test_reader_keeps_completed_bytes_on_close_error(self):
++        from unittest.mock import patch
++        reports = self._record_failures()
++        real_recv = socket.socket.recv_into
++        closed = []
++
++        def intercept(sock, *args):
++            n = real_recv(sock, *args)
++            if not closed:
++                closed.append(sock.fileno())
++                os.close(closed[0])
++            return n
++
++        self.client.sendall(b"abcdefghijk")
++        self.client.shutdown(socket.SHUT_WR)
++        with patch.object(socket.socket, "recv_into", intercept):
++            self.assertEqual(self.reader.read(11), b"abcdefghijk")
++        self.assertIsNotNone(self.guard.reserve)
++        report, = reports
++        self.assertEqual(report["owner"]["role"], "pinned")
++        self.assertEqual(report["fd"], closed[0])
++
++    def test_eof_does_not_activate_reserve(self):
++        self.client.shutdown(socket.SHUT_WR)
++        self.assertEqual(self.reader.read(), b"")
++        self.assertIs(self.guard.current, self.server)
++
++    def test_close_releases_both_descriptors(self):
++        reserve = self.guard.reserve
++        self.guard.close()
++        self.assertEqual((self.server.fileno(), reserve.fileno()), (-1, -1))
++
++
++class HttpReadRecoveryTests(unittest.TestCase):
++    def test_body_descriptor_loss_runs_inference_once(self):
++        import http.client
++        import json
++        from pathlib import Path
++        from unittest.mock import patch
++        from serve import server
++        from serve.frontend import ChatTemplate
++
++        tok = server.ByteTokenizer()
++        engine = server.MockEngine(tok, ["ok", "duplicate"], max_context=16384)
++        svc = server.Service(engine, tok, ChatTemplate(Path(server.__file__).with_name("chat_template.jinja")))
++        original = GuardedConnection.read_into
++        reads = []
++
++        def lose_after_headers(conn, buf):
++            if len(reads) == 1:
++                conn.current.close()
++            reads.append(len(buf))
++            return original(conn, buf)
++
++        with patch.dict(os.environ, {"STRATA_GUARD_HTTP_READS": "1"}), \
++                patch.object(GuardedConnection, "read_into", lose_after_headers):
++            httpd = server.serve(svc, port=0)
++            client = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=5)
++            try:
++                payload = {"model": "mock", "input": "test", "max_output_tokens": 64,
++                           "metadata": {"padding": "x" * 750000}}
++                client.request("POST", "/v1/responses", json.dumps(payload),
++                               {"Content-Type": "application/json"})
++                response = client.getresponse()
++                self.assertEqual(response.status, 200)
++                self.assertEqual(json.loads(response.read())["status"], "completed")
++                self.assertGreaterEqual(len(reads), 2)
++                self.assertEqual(engine.turns, 1)
++            finally:
++                client.close()
++                httpd.shutdown()
++                httpd.server_close()
+diff --git a/terminal/serve/test_responses.py b/terminal/serve/test_responses.py
+index f16a380e5..8e9be71a2 100644
+--- a/terminal/serve/test_responses.py
++++ b/terminal/serve/test_responses.py
+@@ -412,6 +412,88 @@ class Server(unittest.TestCase):
+ 
+ 
+ 
++class CancelledResponses(Server):
++    def test_disconnect_after_delta_does_not_attempt_a_response(self):
++        def run(ids, thinking, tools, max_new, req, cancel, force=None):
++            yield "event", responses.Event("content", "partial")
++            if cancel.wait(5):
++                observed.set()
++            yield "done", {"finish": "cancel"}
++
++        observed = threading.Event()
++        original = self.svc.run
++        self.svc.run = run
++        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=8)
++        try:
++            # Signal EOF to the watcher but keep reading to detect a spurious 400.
++            with contextlib.redirect_stdout(io.StringIO()):
++                c.request("POST", "/v1/responses", json.dumps({"input": "hi"}),
++                          {"Content-Type": "application/json"})
++                c.sock.shutdown(socket.SHUT_WR)
++                reply = c.sock.recv(1024)
++            self.assertTrue(observed.is_set())
++            self.assertEqual(reply, b"")
++            self.assertEqual(self.svc.admission_reserved, 0)
++            self.assertFalse(self.svc.active_cancels)
++        finally:
++            c.close()
++            self.svc.run = original
++        status, response = self.post({"input": "next"})
++        self.assertEqual((status, response["status"]), (200, "completed"))
++
++    def test_service_cancel_never_returns_partial_success_or_malformed_request(self):
++        for partial in (False, True):
++            with self.subTest(partial=partial):
++                def run(ids, thinking, tools, max_new, req, cancel, force=None):
++                    if partial:
++                        yield "event", responses.Event("content", "partial")
++                    self.svc.cancel_owned_requests()
++                    yield "done", {"finish": "cancel"}
++
++                self.svc.run = run
++                status, response = self.post({"input": "hi"})
++                self.assertEqual(status, 503)
++                self.assertEqual(response["error"]["type"], "server_error")
++                self.assertNotIn("output", response)
++
++    def _cancel_on_drain(self, *args):
++        yield "event", responses.Event("content", "partial")
++        self.svc.begin_drain()
++        self.svc.cancel_owned_requests()
++        yield "done", {"finish": "cancel"}
++
++    def test_drain_reports_unavailable_with_retry_hint(self):
++        self.svc.run = self._cancel_on_drain
++        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=8)
++        try:
++            c.request("POST", "/v1/responses", json.dumps({"input": "hi"}),
++                      {"Content-Type": "application/json"})
++            result = c.getresponse()
++            body = json.loads(result.read())
++            self.assertEqual(result.status, 503)
++            self.assertEqual(body["error"]["code"], "server_draining")
++            self.assertEqual(result.getheader("Retry-After"), "1")
++        finally:
++            c.close()
++
++    def test_drain_after_stream_start_has_a_failure_event(self):
++        self.svc.run = self._cancel_on_drain
++        status, events = self.post({"input": "hi", "stream": True})
++        self.assertEqual(status, 200)
++        self.assertEqual(events[-1]["type"], "response.failed")
++        self.assertEqual(events[-1]["response"]["error"]["code"], "server_error")
++        self.assertNotIn("response.completed", [e["type"] for e in events])
++
++    def test_missing_finish_is_an_internal_error(self):
++        def run(*args):
++            yield "event", responses.Event("content", "partial")
++
++        self.svc.run = run
++        status, response = self.post({"input": "hi"})
++        self.assertEqual(status, 500)
++        self.assertEqual(response["error"]["type"], "server_error")
++
++
+ class OverHttp(Server):
+     def test_non_streaming_text_with_reasoning(self):
+         code, r = self.post({"model": "m", "input": "hi", "store": False})
+@@ -539,6 +621,58 @@ class OverHttp(Server):
+             code, r = self.post(body(src), headers={"Origin": "https://evil.example.com"})
+             self.assertNotIn("another origin", json.dumps(r))
+ 
++    def test_a_repetition_stop_does_not_claim_the_token_budget(self):
++        # #530's hint is for a reply that used up max tokens while thinking, not for one the repetition guard ended
++        answer = '</think>\n\n{"n":1}<|im_end|>'
++        loop = ("ab" * 386) + "c" + "X" * 256 + answer
++        self.engine.scripts = [self.tok.encode(x, parse_special=True) for x in (loop, answer)]
++        out = io.StringIO()
++        status, response = self.post({"input": "hi", "text": {"format": {"type": "json_object"}},
++                                      "max_output_tokens": 4096}, log=out)
++        self.assertEqual((status, response["incomplete_details"]), (200, {"reason": "max_output_tokens"}))
++        self.assertIn("256 times in a row", out.getvalue())
++        self.assertNotIn("reached max tokens", out.getvalue())
++
++    def test_a_rejected_structured_answer_is_one_output_diagnostic(self):
++        from serve.socket_lifecycle import SocketLifecycle
++
++        reports = []
++        self.httpd.socket_diagnostics = SocketLifecycle(reports.append)
++        self.engine.script = self.tok.encode("</think>\n\ninvalid<|im_end|>", parse_special=True)
++        req = {"input": "private-input-marker", "text": {"format": {"type": "json_object"}}}
++        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=8)
++        try:
++            with contextlib.redirect_stdout(io.StringIO()):
++                conn.connect()
++                port = conn.sock.getsockname()[1]
++                conn.request("POST", "/v1/responses", json.dumps(req), {"Content-Type": "application/json"})
++                result = conn.getresponse()
++                data = json.loads(result.read())
++        finally:
++            conn.close()
++        self.assertEqual((result.status, data["error"]["code"]), (502, "structured_output_failed"))
++        self.assertEqual(len(reports), 1)
++        record = reports[0]
++        self.assertGreater(record.pop("at_ns"), 0)
++        self.assertEqual(record, {"event": "strata_structured_output_failed", "http_status": 502,
++                                  "peer_port": port, "finish": "stop"})
++        self.assertNotIn("private-input-marker", json.dumps(reports))   # no request content in the diagnostics
++
++    def test_output_diagnostic_failure_preserves_backend_error(self):
++        from serve.socket_lifecycle import SocketLifecycle
++
++        attempts = []
++
++        def fail(record):
++            attempts.append(record["finish"])
++            raise OSError("no log sink")
++
++        self.httpd.socket_diagnostics = SocketLifecycle(fail)
++        self.engine.script = self.tok.encode("</think>\n\ninvalid<|im_end|>", parse_special=True)
++        status, response = self.post({"input": "hi", "text": {"format": {"type": "json_object"}}})
++        self.assertEqual((status, response["error"]["code"]), (502, "structured_output_failed"))
++        self.assertEqual(attempts, ["stop"])
++
+     def test_json_schema_text_format(self):
+         self.engine.scripts = [self.tok.encode("</think>\n\n{\"n\": 3}<|im_end|>", parse_special=True)]
+         self.engine.script = self.engine.scripts[0]
+@@ -1321,7 +1455,7 @@ class ServerCancel(Server):
+         log, state = self.hang_up(draining=True)
+         self.assertNotIn("malformed", log)
+         self.assertNotIn("Traceback", log)
+-        self.assertEqual(state, "error")                 # the 503 nobody reads: known, and named in the pull request
++        self.assertEqual(state, "disconnected")          # LLE-1: no 503 is written to a client that already left
+ 
+ 
+ if __name__ == "__main__":
 diff --git a/terminal/serve/test_server.py b/terminal/serve/test_server.py
 index 9b02fb92d..9f7451d21 100644
 --- a/terminal/serve/test_server.py
@@ -3182,6 +4391,197 @@ index 9b02fb92d..9f7451d21 100644
              self.assertEqual(child_env({"backend": "hip", "gpu": 0, "hip_ordinal": "x"})["HIP_VISIBLE_DEVICES"], "0")
              plain = child_env({"backend": "hip"})
          self.assertEqual(plain.get("HIP_VISIBLE_DEVICES"), os.environ.get("HIP_VISIBLE_DEVICES"))
+diff --git a/terminal/serve/test_socket_lifecycle.py b/terminal/serve/test_socket_lifecycle.py
+new file mode 100644
+index 000000000..704cae1f5
+--- /dev/null
++++ b/terminal/serve/test_socket_lifecycle.py
+@@ -0,0 +1,185 @@
++import errno
++import json
++import os
++import socket
++import threading
++import unittest
++from unittest.mock import patch
++from serve.socket_lifecycle import SocketLifecycle, diagnostics
++
++
++class SocketLifecycleTests(unittest.TestCase):
++    def setUp(self):
++        self.reports = []
++        self.audit = SocketLifecycle(self.reports.append)
++        self.audit.install()
++        self.addCleanup(self.audit.uninstall)
++
++    def test_long_request_survives_short_connection_churn(self):
++        class Connection:
++            _closed = False
++
++            def fileno(self):
++                return -1
++
++        active = Connection()
++        self.audit.accepted(active, ('127.0.0.1', 12345))
++        others = [Connection() for _ in range(1100)]
++        for port, other in enumerate(others):
++            self.audit.accepted(other, ('127.0.0.1', port))
++        del others, other
++        self.audit.failure(active, OSError(errno.EBADF, 'closed'))
++        self.assertEqual(len(self.reports), 1)
++        self.assertEqual(self.reports[0]['owner']['sequence'], 1)
++        self.assertEqual(len(self.audit.by_id), 1)
++
++    def test_reused_descriptor_is_not_the_original_connection(self):
++        with socket.socket() as listener:
++            listener.bind(('127.0.0.1', 0))
++            listener.listen()
++            with socket.create_connection(listener.getsockname()) as first:
++                original, peer = listener.accept()
++                with original, socket.create_connection(listener.getsockname()) as second:
++                    replacement, _ = listener.accept()
++                    with replacement:
++                        self.audit.accepted(original, peer)
++                        os.dup2(replacement.fileno(), original.fileno())
++                        self.audit.failure(original, OSError(errno.EBADF, 'read failed'))
++                        self.assertTrue(self.reports[0]['fd_valid'])
++                        self.assertFalse(self.reports[0]['peer_matches'])
++                        self.assertEqual(original.getpeername(), second.getsockname())
++                        self.assertNotEqual(first.getsockname(), second.getsockname())
++
++    def test_external_fd_close_identifies_responsible_python_call(self):
++        left, right = socket.socketpair()
++        self.addCleanup(right.close)
++        self.audit.accepted(left, ('127.0.0.1', 12345))
++        fd = left.fileno()
++        os.close(fd)
++        try:
++            left.recv(1)
++        except OSError as error:
++            self.audit.failure(left, error)
++        self.assertEqual(len(self.reports), 1)
++        report = self.reports[0]
++        self.assertFalse(report['fd_valid'])
++        self.assertFalse(report['socket_closed'])
++        self.assertEqual(report['fd'], fd)
++        event, = [e for e in report['recent_events'] if e['operation'] == 'os_close']
++        self.assertEqual(event['outcome'], 'returned')
++        self.assertGreaterEqual(event['finished_ns'], event['at_ns'])
++        self.assertTrue(any(f['function'] == self._testMethodName for e in report['recent_events'] for f in e.get('stack', [])))
++        left.detach()  # The intentionally invalid raw descriptor must not close a reused descriptor.
++
++    def test_native_close_and_detach_have_separate_caller_events(self):
++        left, right = socket.socketpair()
++        self.addCleanup(right.close)
++        self.audit.accepted(left, ('127.0.0.1', 12345))
++        socket.close(left.detach())
++        with self.assertRaises(OSError) as exc:
++            left.recv(1)
++        self.audit.failure(left, exc.exception)
++        report, = self.reports
++        events = [e for e in report['recent_events'] if e.get('accepted_sequence') == report['owner']['sequence']]
++        self.assertEqual([e['operation'] for e in events], ['socket_detach', 'socket_close_fd'])
++        self.assertEqual(report['native_thread'], threading.get_native_id())
++        self.assertEqual(report['owner']['accepted_native_thread'], threading.get_native_id())
++        self.assertTrue(all(e['native_thread'] == threading.get_native_id() for e in events))
++
++    def test_close_through_another_object_identifies_the_actual_thread(self):
++        left, right = socket.socketpair()
++        self.addCleanup(right.close)
++        self.audit.accepted(left, ('127.0.0.1', 12345))
++        alias = socket.socket(fileno=left.fileno())
++        thread = threading.Thread(target=alias.close, name="alias-closer")
++        thread.start()
++        thread.join()
++        try:
++            self.audit.failure(left, OSError(errno.EBADF, 'closed'))
++            report, = self.reports
++            event, = [e for e in report['recent_events'] if e['operation'] == 'socket_real_close']
++            self.assertEqual(event['native_thread'], thread.native_id)
++            self.assertEqual(event['socket_id'], id(alias))
++            self.assertEqual(event['accepted_sequence'], report['owner']['sequence'])
++            self.assertNotEqual(event['socket_id'], report['owner']['socket_id'])
++        finally:
++            left.detach()
++
++    def test_failed_duplicate_is_a_call_attempt_not_evidence_of_a_close(self):
++        left, right = socket.socketpair()
++        self.addCleanup(left.close)
++        self.addCleanup(right.close)
++        self.audit.accepted(left, ('127.0.0.1', 12345))
++        with self.assertRaises(OSError):
++            os.dup2(-1, left.fileno())
++        self.audit.failure(left, OSError(errno.EBADF, 'copy failed'))
++        report, = self.reports
++        self.assertTrue(report['fd_valid'])
++        event, = [e for e in report['recent_events'] if e['operation'] == 'os_dup2_target']
++        self.assertEqual(event['outcome'], 'failed')
++        self.assertEqual(event['errno'], errno.EBADF)
++        right.sendall(b'x')
++        self.assertEqual(left.recv(1), b'x')
++
++    def test_object_close_is_distinguished_and_does_not_change_peer_eof(self):
++        left, right = socket.socketpair()
++        self.addCleanup(right.close)
++        self.audit.accepted(left, ('127.0.0.1', 12346))
++        left.close()
++        self.assertEqual(right.recv(1), b'')
++        try:
++            left.recv(1)
++        except OSError as error:
++            self.audit.failure(left, error)
++        report = self.reports[0]
++        self.assertTrue(report['socket_closed'])
++        self.assertEqual(report['fd'], -1)
++        self.assertIn('socket_real_close', [e['operation'] for e in report['recent_events']])
++
++    def test_payloads_and_error_text_are_never_emitted(self):
++        left, right = socket.socketpair()
++        self.addCleanup(left.close); self.addCleanup(right.close)
++        self.audit.accepted(left, ('127.0.0.1', 12347))
++        self.audit.failure(left, OSError(errno.EBADF, 'private-token-prompt-and-image'))
++        encoded = json.dumps(self.reports)
++        self.assertNotIn('private-token-prompt-and-image', encoded)
++        self.assertNotIn('linecache', encoded)
++        self.assertTrue(self.reports[0]['fd_valid'])
++
++    def test_disabled_has_no_global_hook(self):
++        with patch.dict(os.environ, {'STRATA_SOCKET_DIAGNOSTICS': '0'}):
++            self.assertIsNone(diagnostics())
++
++    def test_darwin_reports_defunct_state_without_clearing_socket_errors(self):
++        left, right = socket.socketpair()
++        self.addCleanup(left.close)
++        self.addCleanup(right.close)
++        self.audit.accepted(left, ('127.0.0.1', 12345))
++        with patch('serve.socket_lifecycle.sys.platform', 'darwin'), \
++                patch.object(socket.socket, 'getsockopt', return_value=8) as query:
++            self.audit.failure(left, OSError(errno.EBADF, 'receive failed'))
++            query.assert_called_once_with(socket.SOL_SOCKET, 0x1101)
++        self.assertTrue(self.reports[0]['darwin_defunct'])
++        self.assertTrue(self.reports[0]['fd_valid'])
++
++    def test_optional_darwin_diagnostic_can_be_unavailable(self):
++        left, right = socket.socketpair()
++        self.addCleanup(left.close)
++        self.addCleanup(right.close)
++        self.audit.accepted(left, ('127.0.0.1', 12345))
++        with patch('serve.socket_lifecycle.sys.platform', 'darwin'), \
++                patch.object(socket.socket, 'getsockopt', side_effect=OSError(errno.ENOPROTOOPT, 'unsupported')):
++            self.audit.failure(left, OSError(errno.EBADF, 'receive failed'))
++        self.assertNotIn('darwin_defunct', self.reports[0])
++        self.assertEqual(self.reports[0]['darwin_query_errno'], errno.ENOPROTOOPT)
++
++    def test_non_ebadf_and_untracked_socket_have_no_report(self):
++        left, right = socket.socketpair()
++        self.addCleanup(left.close); self.addCleanup(right.close)
++        self.audit.failure(left, OSError(errno.EBADF, 'ignored'))
++        self.audit.accepted(left, ('127.0.0.1', 12348))
++        self.audit.failure(left, ConnectionResetError(errno.ECONNRESET, 'ignored'))
++        self.assertEqual(self.reports, [])
++
++if __name__ == '__main__':
++    unittest.main()
 diff --git a/terminal/serve/test_structured.py b/terminal/serve/test_structured.py
 index 40f941f87..da947ac74 100644
 --- a/terminal/serve/test_structured.py
