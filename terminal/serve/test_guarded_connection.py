@@ -4,6 +4,9 @@ import unittest
 
 from serve.guarded_connection import GuardedConnection
 
+POSIX_SOCKETS = unittest.skipIf(os.name != "posix",
+                                "a Windows socket is a handle, not a file descriptor: os.close, os.fstat and os.dup2 cannot reach it")
+
 
 class GuardedConnectionTests(unittest.TestCase):
     def setUp(self):
@@ -14,6 +17,7 @@ class GuardedConnectionTests(unittest.TestCase):
         self.reader = self.guard.makefile("rb", 8)
         self.addCleanup(self.reader.close)
 
+    @POSIX_SOCKETS
     def test_loss_after_buffered_header_preserves_exact_body_and_reply(self):
         self.client.sendall(b"HEAD\nabc")
         self.assertEqual(self.reader.readline(), b"HEAD\n")
@@ -24,6 +28,7 @@ class GuardedConnectionTests(unittest.TestCase):
         self.assertEqual(self.client.recv(2), b"ok")
         self.assertIsNone(self.guard.reserve)
 
+    @POSIX_SOCKETS
     def test_reassigned_descriptor_cannot_supply_another_requests_bytes(self):
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
@@ -132,6 +137,7 @@ class GuardedConnectionTests(unittest.TestCase):
         self.assertFalse(report["fd_valid"])
         self.assertIn("os_close", [e["operation"] for e in report["recent_events"]])
 
+    @POSIX_SOCKETS
     def test_reader_keeps_completed_bytes_on_close_error(self):
         from unittest.mock import patch
         reports = self._record_failures()

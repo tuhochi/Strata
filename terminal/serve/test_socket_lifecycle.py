@@ -7,6 +7,9 @@ import unittest
 from unittest.mock import patch
 from serve.socket_lifecycle import SocketLifecycle, diagnostics
 
+POSIX_SOCKETS = unittest.skipIf(os.name != "posix",
+                                "a Windows socket is a handle, not a file descriptor: os.close, os.fstat and os.dup2 cannot reach it")
+
 
 class SocketLifecycleTests(unittest.TestCase):
     def setUp(self):
@@ -33,6 +36,7 @@ class SocketLifecycleTests(unittest.TestCase):
         self.assertEqual(self.reports[0]['owner']['sequence'], 1)
         self.assertEqual(len(self.audit.by_id), 1)
 
+    @POSIX_SOCKETS
     def test_reused_descriptor_is_not_the_original_connection(self):
         with socket.socket() as listener:
             listener.bind(('127.0.0.1', 0))
@@ -50,6 +54,7 @@ class SocketLifecycleTests(unittest.TestCase):
                         self.assertEqual(original.getpeername(), second.getsockname())
                         self.assertNotEqual(first.getsockname(), second.getsockname())
 
+    @POSIX_SOCKETS
     def test_external_fd_close_identifies_responsible_python_call(self):
         left, right = socket.socketpair()
         self.addCleanup(right.close)
@@ -105,6 +110,7 @@ class SocketLifecycleTests(unittest.TestCase):
         finally:
             left.detach()
 
+    @POSIX_SOCKETS
     def test_failed_duplicate_is_a_call_attempt_not_evidence_of_a_close(self):
         left, right = socket.socketpair()
         self.addCleanup(left.close)
@@ -136,6 +142,7 @@ class SocketLifecycleTests(unittest.TestCase):
         self.assertEqual(report['fd'], -1)
         self.assertIn('socket_real_close', [e['operation'] for e in report['recent_events']])
 
+    @POSIX_SOCKETS
     def test_payloads_and_error_text_are_never_emitted(self):
         left, right = socket.socketpair()
         self.addCleanup(left.close); self.addCleanup(right.close)
@@ -150,6 +157,7 @@ class SocketLifecycleTests(unittest.TestCase):
         with patch.dict(os.environ, {'STRATA_SOCKET_DIAGNOSTICS': '0'}):
             self.assertIsNone(diagnostics())
 
+    @POSIX_SOCKETS
     def test_darwin_reports_defunct_state_without_clearing_socket_errors(self):
         left, right = socket.socketpair()
         self.addCleanup(left.close)
@@ -162,6 +170,7 @@ class SocketLifecycleTests(unittest.TestCase):
         self.assertTrue(self.reports[0]['darwin_defunct'])
         self.assertTrue(self.reports[0]['fd_valid'])
 
+    @POSIX_SOCKETS
     def test_optional_darwin_diagnostic_can_be_unavailable(self):
         left, right = socket.socketpair()
         self.addCleanup(left.close)
