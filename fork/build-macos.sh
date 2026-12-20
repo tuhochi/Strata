@@ -23,7 +23,7 @@ with zipfile.ZipFile(archive) as z:z.extractall(deps/'metal-cpp-extract')
 PY
 BUILD="$BUILD_ROOT/builds/$SOURCE_COMMIT/metal"
 OUT="$BUILD_ROOT/artifacts/$SOURCE_COMMIT"
-cmake -S "$SOURCE/engine/metal" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET="$MIN_OS" -DSTRATA_FORK_ENGINE_VERSION="$COMPONENT" -DSTRATA_BUILD_ID="$SOURCE_COMMIT" -DMETAL_CPP_DIR="$DEPS/metal-cpp-extract/metal-cpp" -DGGML_NATIVE=OFF
+cmake -S "$SOURCE/engine/metal" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET="$MIN_OS" -DSTRATA_METAL_VERSION="$COMPONENT-metal" -DSTRATA_BUILD_ID="$SOURCE_COMMIT" -DMETAL_CPP_DIR="$DEPS/metal-cpp-extract/metal-cpp" -DGGML_NATIVE=OFF
 cmake --build "$BUILD" --target strata --parallel 6
 export MACOSX_DEPLOYMENT_TARGET="$MIN_OS"
 "$BUILD/strata" --version

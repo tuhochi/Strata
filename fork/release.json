@@ -1,9 +1,9 @@
 {
-  "release": "v0.2.31-p1",
-  "upstream_release": "v0.2.31",
-  "upstream_commit": "53f58154dc32c889d34be7ccd2a0985fc4fa97c7",
+  "release": "v0.2.35-p1",
+  "upstream_release": "v0.2.35",
+  "upstream_commit": "1503ce9f3b2b175c7b1feb74c1f2dd5cf58656e2",
   "patch_revision": 1,
-  "component_version": "0.1.80.1",
+  "component_version": "0.1.85.1",
   "repository": "tuhochi/Strata",
   "distribution_branch": "patched",
   "minimum_macos": "15.0",

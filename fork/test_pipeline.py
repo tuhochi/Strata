@@ -48,6 +48,21 @@ self.assertEqual(new_upstream_behavior, True)
         self.assertIn('build 0.1.72;', actual)
         self.assertIn('self.assertEqual(new_upstream_behavior, True)', actual)
 
+    def test_version_test_accepts_build_passed_metal_version(self):
+        upstream = '''import json
+import strata_cli
+ROOT = Path(__file__).resolve().parents[2]
+self.assertEqual(strata_cli.PRODUCT_VERSION, "0.2.35")
+self.assertIn('set(STRATA_METAL_VERSION "0.1.85-metal" CACHE STRING', metal)
+self.assertTrue(done.stdout.startswith("strata 0.2.35 (build 0.1.85;"))
+'''
+        actual = update.version_test(upstream)
+        self.assertIn('strata_cli.PRODUCT_VERSION, FORK_PRODUCT_VERSION', actual)
+        self.assertIn('set(STRATA_METAL_VERSION "0.1.85-metal" CACHE STRING', actual)
+        self.assertIn('f"strata {FORK_PRODUCT_VERSION} (build 0.1.85;"', actual)
+        with self.assertRaises(ValueError):
+            update.version_test(upstream.replace('STRATA_METAL_VERSION', 'OTHER'))
+
     def test_only_exact_known_fork_delta_may_resolve(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)

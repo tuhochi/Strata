@@ -43,7 +43,9 @@ def version_test(text):
     text, b = re.subn(r"'STRATA_VERSION=\"[0-9.]+-metal\"'", "'STRATA_VERSION=\"${STRATA_FORK_ENGINE_VERSION}-metal\"'", text)
     text, c = re.subn(r'\.startswith\("strata [0-9.]+ \(build ([0-9.]+);"\)',
                      lambda m: '.startswith(f"strata {FORK_PRODUCT_VERSION} (build ' + m[1] + ';")', text)
-    if (a, b, c) != (1, 1, 1):
+    # Since 0.2.35 upstream passes the Metal version from the build (STRATA_METAL_VERSION), so the fork keeps
+    # upstream's Metal assertions unchanged and the old literal assertion is absent.
+    if (a, c) != (1, 1) or b > 1 or (b == 0 and 'STRATA_METAL_VERSION' not in text):
         raise ValueError('Unrecognized version test assertions')
     return text
 
