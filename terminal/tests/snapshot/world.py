@@ -240,6 +240,10 @@ class World:
                 from serve import server
                 st.enter_context(mock.patch.object(server, "_CARD_CLASS", [drafting.card_class(archs)]))
                 st.enter_context(mock.patch.object(server, "gpu_vram_mib", lambda gl, hip=False: {} if m.unified or vram is None else {int((gl or [0])[0]): vram}))
+                # the HIP start's card rules (serve/hip_graph_env.py: an RX 6000 card gets DEBUG_HIP_GRAPH_SEGMENT_SCHEDULING=0) read the cards through
+                # hip_card_repair.card_archs: the simulated machine's cards, not the test host's (a host with a gfx103x iGPU changed every HIP launch)
+                from serve import hip_card_repair
+                st.enter_context(mock.patch.object(hip_card_repair, "card_archs", lambda **kw: dict(enumerate(archs)) if m.backend == "hip" else {}))
             except ImportError:                                  # serve needs its packages: a world without them still plans
                 pass
             if m.os == "macos":

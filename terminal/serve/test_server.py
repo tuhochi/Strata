@@ -6443,7 +6443,32 @@ class SilentEngine(unittest.TestCase):
             def __getattr__(self, attr):
                 return getattr(real_os, attr)
 
-        for patch in (mock.patch.object(sys, "platform", "linux"), mock.patch.object(engines, "os", PosixOs())):
+        patches = [mock.patch.object(sys, "platform", "linux"), mock.patch.object(engines, "os", PosixOs())]
+        if real_os.name == "nt":
+            # Windows' signal module numbers SIGABRT 22 and has no SIGKILL or SIGBUS; a Linux PC reads -6 as SIGABRT. Give the
+            # code under test the Linux numbers (signal(7)) so the Linux wording is checked on every host.
+            import enum
+            import signal as real_signal
+            import serve.server as server_module
+            numbers = {"SIGHUP": 1, "SIGINT": 2, "SIGQUIT": 3, "SIGILL": 4, "SIGTRAP": 5, "SIGABRT": 6, "SIGBUS": 7, "SIGFPE": 8,
+                       "SIGKILL": 9, "SIGUSR1": 10, "SIGSEGV": 11, "SIGUSR2": 12, "SIGPIPE": 13, "SIGALRM": 14, "SIGTERM": 15}
+            posix_signals = enum.IntEnum("Signals", numbers)
+
+            class PosixSignal:
+                Signals = posix_signals
+
+                def __getattr__(self, attr):
+                    if attr in numbers:
+                        return posix_signals[attr]
+                    return getattr(real_signal, attr)
+
+                @staticmethod
+                def strsignal(sig):
+                    return posix_signals(int(sig)).name
+
+            fake = PosixSignal()
+            patches += [mock.patch.object(engines, "signal", fake), mock.patch.object(server_module, "signal", fake)]
+        for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
 

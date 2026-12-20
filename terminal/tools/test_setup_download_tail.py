@@ -162,7 +162,8 @@ class EndGame(unittest.TestCase):
             took = time.monotonic() - t
             starts = [s for s, e in srv.gets if e - s > 1]
         # alone it needs 8 pieces x 64 KiB at 40 KiB/s = 13 s; dropped after its first window and asked again it is as fast as the rest
-        self.assertLess(took, 8.0, f"{took:.1f}s")
+        # 11 s, not 8: a GitHub macOS runner took 8.2 s for the dropped-and-asked-again run (2.9 s on a Linux PC); without the drop it cannot be under 13 s
+        self.assertLess(took, 11.0, f"{took:.1f}s")
         self.assertGreaterEqual(starts.count(crawler_at), 1)
         self.assertTrue(any(s > crawler_at and s < crawler_at + 8 * CHUNK for s in starts), starts)        # asked again from where it had got to, not from the start
 

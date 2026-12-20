@@ -114,6 +114,62 @@ index eee548dd8..39f445dd8 100644
 +          "$RUNNER_TEMP/strata-runtime-venv/bin/python" -m pip install 'jsonschema==4.26.0'
 +          cd terminal
 +          STRATA_TOOL_MASK_STRICT=0 "$RUNNER_TEMP/strata-runtime-venv/bin/python" -m unittest serve.test_constrain serve.test_structured
+diff --git a/app/host/tests/nemochonk-reserve.test.mjs b/app/host/tests/nemochonk-reserve.test.mjs
+index e0ec2c98a..f62a1f10a 100644
+--- a/app/host/tests/nemochonk-reserve.test.mjs
++++ b/app/host/tests/nemochonk-reserve.test.mjs
+@@ -21,7 +21,7 @@ const bundle = async entry => {
+   const tmp = mkdtempSync(join(tmpdir(), 'strata-nemochonk-res-'));
+   try { writeFileSync(join(tmp, 'mod.mjs'), out.outputFiles[0].text); return await import(pathToFileURL(join(tmp, 'mod.mjs')).href); } finally { rmSync(tmp, { recursive: true, force: true }); }
+ };
+-const src = path => readFileSync(join(root, path), 'utf8');
++const src = path => readFileSync(join(root, path), 'utf8').replace(/\r\n/g, '\n');  // a Windows checkout has CRLF; the patterns use \n
+ const python = readFileSync(join(root, '..', '..', 'terminal', 'strata_control', 'nemochonk_family.py'), 'utf8');
+ const cfg = (extra = {}) => ({ exe: 'component:strata-nemochonk', arch: 'nemochonk', args: ['--model', '/m/NemoChonk-Nano-95B-A7B-Ultra.strata', '--ctx', '131072'], ...extra });
+ 
+diff --git a/app/host/tests/visual-browser.test.mjs b/app/host/tests/visual-browser.test.mjs
+index 34e364c3e..1da33581d 100644
+--- a/app/host/tests/visual-browser.test.mjs
++++ b/app/host/tests/visual-browser.test.mjs
+@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+ import { join } from 'node:path';
+ import { tmpdir } from 'node:os';
+ import { pathToFileURL } from 'node:url';
++import { createServer } from 'node:http';
+ import { createVisualBrowserManager, validateBrowserTarget, readDevToolsPortFile } from '../server/visual-browser.mjs';
+ import {
+   extractLatestHtmlFromHistory,
+@@ -33,8 +34,11 @@ test('a system browser inherits the environment recorded before AppImage hooks',
+   if (!browser.found) return t.skip('No system browser is installed');
+ 
+   const dir = mkdtempSync(join(tmpdir(), 'strata-vb-env-'));
+-  const page = join(dir, 'index.html');
+-  writeFileSync(page, '<h1>External environment probe</h1>');
++  // The page comes from a loopback server, not file:///tmp: a snap-packaged Chromium has its own /tmp and cannot open the file (ERR_FILE_NOT_FOUND).
++  // What is tested is the browser's environment, not file:// access.
++  const server = createServer((req, res) => { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end('<h1>External environment probe</h1>'); });
++  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
++  const pageUrl = `http://127.0.0.1:${server.address().port}/`;
+   const wrapper = join(dir, 'browser');
+   writeFileSync(wrapper, `#!/bin/sh
+ [ -z "$APPDIR" ] && [ "$STRATA_TEST_BROWSER_ENV" = original ] || exit 127
+@@ -51,7 +55,7 @@ exec "$STRATA_TEST_BROWSER" "$@"
+   Object.assign(process.env, changed);
+   const manager = createVisualBrowserManager({ findBrowserImpl: () => ({ ...browser, path: wrapper }) });
+   try {
+-    const result = await manager.open('appimage-env', { url: pathToFileURL(page).href, workspacePath: dir });
++    const result = await manager.open('appimage-env', { url: pageUrl, workspacePath: dir });
+     assert.match(result.text, /External environment probe/);
+   } finally {
+     for (const [key, value] of Object.entries(saved)) {
+@@ -59,6 +63,7 @@ exec "$STRATA_TEST_BROWSER" "$@"
+       else process.env[key] = value;
+     }
+     await manager.close();
++    await new Promise(resolve => server.close(resolve));
+     rmSync(dir, { recursive: true, force: true });
+   }
+ });
 diff --git a/docs/CLOSING.md b/docs/CLOSING.md
 index 22901ec89..666522ab1 100644
 --- a/docs/CLOSING.md
@@ -798,6 +854,34 @@ index 18a3684b8..4a3fa1cae 100644
              if (!cancelled) {
                  // a prompt stopped halfway leaves the session somewhere between two chunks: nothing to continue from
                  // (the checkpoints taken while reading it are still good)
+diff --git a/engine/src/quant/x86/dot_avx512.cpp b/engine/src/quant/x86/dot_avx512.cpp
+index b43720b04..861e82568 100644
+--- a/engine/src/quant/x86/dot_avx512.cpp
++++ b/engine/src/quant/x86/dot_avx512.cpp
+@@ -216,8 +216,10 @@ void dot_q5_K_q8_K_zmm(int n, float* STRATA_RESTRICT s, const void* STRATA_RESTR
+         const __m128i q8s = _mm_hadd_epi16(_mm256_extracti128_si256(q8sums, 0), _mm256_extracti128_si256(q8sums, 1));
+         const __m128i prod = _mm_madd_epi16(_mm256_extracti128_si256(mins_and_scales, 1), q8s);
+         const __m128i hsum = _mm_hadd_epi32(_mm_hadd_epi32(prod, mzero), mzero);
+-        summs = _mm_cvtss_f32(_mm_add_ss(_mm_set_ss(summs),
+-                              _mm_mul_ss(_mm_set_ss(dmin), _mm_cvtsi32_ss(_mm_setzero_ps(), _mm_extract_epi32(hsum, 0)))));
++        // one rounding, as the golden reference (ggml's summs += dmin * hsum, contracted to an FMA by GCC); a separate multiply and add
++        // rounds twice and differs from the AVX2 contract in the last bit from the second block on
++        summs = _mm_cvtss_f32(_mm_fmadd_ss(_mm_set_ss(dmin), _mm_cvtsi32_ss(_mm_setzero_ps(), _mm_extract_epi32(hsum, 0)),
++                                           _mm_set_ss(summs)));
+ 
+         const __m512i scales512 = _mm512_broadcast_i32x4(_mm256_castsi256_si128(mins_and_scales));
+         const __m512i hbits512 = _mm512_broadcast_i64x4(_mm256_loadu_si256((const __m256i*) x[i].qh));
+@@ -804,8 +806,8 @@ void dot_q5_K_q8_K_x4(int n, float out[4], const void* STRATA_RESTRICT w_base, s
+             const __m256i mins_and_scales = _mm256_cvtepu8_epi16(_mm_set_epi32(utmp[3], utmp[2], utmp[1], utmp[0]));
+             const __m128i prod = _mm_madd_epi16(_mm256_extracti128_si256(mins_and_scales, 1), q8s);
+             const __m128i hsum = _mm_hadd_epi32(_mm_hadd_epi32(prod, mzero), mzero);
+-            summs[r] = _mm_cvtss_f32(_mm_add_ss(_mm_set_ss(summs[r]),
+-                                     _mm_mul_ss(_mm_set_ss(dmin), _mm_cvtsi32_ss(_mm_setzero_ps(), _mm_extract_epi32(hsum, 0)))));
++            summs[r] = _mm_cvtss_f32(_mm_fmadd_ss(_mm_set_ss(dmin), _mm_cvtsi32_ss(_mm_setzero_ps(), _mm_extract_epi32(hsum, 0)),
++                                                  _mm_set_ss(summs[r])));   // one rounding, as dot_q5_K_q8_K_zmm
+ 
+             const __m512i scales512 = _mm512_broadcast_i32x4(_mm256_castsi256_si128(mins_and_scales));
+             const __m512i hbits512 = _mm512_broadcast_i64x4(_mm256_loadu_si256((const __m256i*) bx.qh));
 diff --git a/engine/sycl/include/strata/core/verify.hpp b/engine/sycl/include/strata/core/verify.hpp
 index 29aa459ee..5896065ea 100644
 --- a/engine/sycl/include/strata/core/verify.hpp
@@ -4428,7 +4512,7 @@ index f16a380e5..8e9be71a2 100644
  
  if __name__ == "__main__":
 diff --git a/terminal/serve/test_server.py b/terminal/serve/test_server.py
-index 9b02fb92d..9f7451d21 100644
+index 9b02fb92d..0331289e4 100644
 --- a/terminal/serve/test_server.py
 +++ b/terminal/serve/test_server.py
 @@ -2190,8 +2190,8 @@ class GpuChoice(unittest.TestCase):
@@ -4442,6 +4526,40 @@ index 9b02fb92d..9f7451d21 100644
              self.assertEqual(child_env({"backend": "hip", "gpu": 0, "hip_ordinal": "x"})["HIP_VISIBLE_DEVICES"], "0")
              plain = child_env({"backend": "hip"})
          self.assertEqual(plain.get("HIP_VISIBLE_DEVICES"), os.environ.get("HIP_VISIBLE_DEVICES"))
+@@ -6443,7 +6443,32 @@ class SilentEngine(unittest.TestCase):
+             def __getattr__(self, attr):
+                 return getattr(real_os, attr)
+ 
+-        for patch in (mock.patch.object(sys, "platform", "linux"), mock.patch.object(engines, "os", PosixOs())):
++        patches = [mock.patch.object(sys, "platform", "linux"), mock.patch.object(engines, "os", PosixOs())]
++        if real_os.name == "nt":
++            # Windows' signal module numbers SIGABRT 22 and has no SIGKILL or SIGBUS; a Linux PC reads -6 as SIGABRT. Give the
++            # code under test the Linux numbers (signal(7)) so the Linux wording is checked on every host.
++            import enum
++            import signal as real_signal
++            import serve.server as server_module
++            numbers = {"SIGHUP": 1, "SIGINT": 2, "SIGQUIT": 3, "SIGILL": 4, "SIGTRAP": 5, "SIGABRT": 6, "SIGBUS": 7, "SIGFPE": 8,
++                       "SIGKILL": 9, "SIGUSR1": 10, "SIGSEGV": 11, "SIGUSR2": 12, "SIGPIPE": 13, "SIGALRM": 14, "SIGTERM": 15}
++            posix_signals = enum.IntEnum("Signals", numbers)
++
++            class PosixSignal:
++                Signals = posix_signals
++
++                def __getattr__(self, attr):
++                    if attr in numbers:
++                        return posix_signals[attr]
++                    return getattr(real_signal, attr)
++
++                @staticmethod
++                def strsignal(sig):
++                    return posix_signals(int(sig)).name
++
++            fake = PosixSignal()
++            patches += [mock.patch.object(engines, "signal", fake), mock.patch.object(server_module, "signal", fake)]
++        for patch in patches:
+             patch.start()
+             self.addCleanup(patch.stop)
+ 
 diff --git a/terminal/serve/test_socket_lifecycle.py b/terminal/serve/test_socket_lifecycle.py
 new file mode 100644
 index 000000000..02b819b9c
@@ -5066,6 +5184,21 @@ index cd533eb1a..6772e7a8e 100644
  REQUIREMENTS = ROOT / "requirements.txt"   # the same packages and their dependencies, pinned (#214)
  BUILD_PACKAGES = ["cmake", "ninja"]
  BUILD_REQUIREMENTS = ROOT / "requirements-build.txt"
+diff --git a/terminal/tests/snapshot/world.py b/terminal/tests/snapshot/world.py
+index d79a106d7..57ce29c30 100644
+--- a/terminal/tests/snapshot/world.py
++++ b/terminal/tests/snapshot/world.py
+@@ -240,6 +240,10 @@ class World:
+                 from serve import server
+                 st.enter_context(mock.patch.object(server, "_CARD_CLASS", [drafting.card_class(archs)]))
+                 st.enter_context(mock.patch.object(server, "gpu_vram_mib", lambda gl, hip=False: {} if m.unified or vram is None else {int((gl or [0])[0]): vram}))
++                # the HIP start's card rules (serve/hip_graph_env.py: an RX 6000 card gets DEBUG_HIP_GRAPH_SEGMENT_SCHEDULING=0) read the cards through
++                # hip_card_repair.card_archs: the simulated machine's cards, not the test host's (a host with a gfx103x iGPU changed every HIP launch)
++                from serve import hip_card_repair
++                st.enter_context(mock.patch.object(hip_card_repair, "card_archs", lambda **kw: dict(enumerate(archs)) if m.backend == "hip" else {}))
+             except ImportError:                                  # serve needs its packages: a world without them still plans
+                 pass
+             if m.os == "macos":
 diff --git a/terminal/tests/terminal/launch_support.py b/terminal/tests/terminal/launch_support.py
 index cf9f3949e..e19d4d0cb 100644
 --- a/terminal/tests/terminal/launch_support.py
@@ -5314,6 +5447,35 @@ index 115560bb0..946e84d85 100644
      def test_the_three_choices_and_the_name_are_on_screen_at_every_size(self):
          choices = ("Save as a preset and launch", "Launch without saving", "Save the preset and stop here")
  
+diff --git a/terminal/tools/test_setup_download_tail.py b/terminal/tools/test_setup_download_tail.py
+index e783b51ca..627b34389 100644
+--- a/terminal/tools/test_setup_download_tail.py
++++ b/terminal/tools/test_setup_download_tail.py
+@@ -162,7 +162,8 @@ class EndGame(unittest.TestCase):
+             took = time.monotonic() - t
+             starts = [s for s, e in srv.gets if e - s > 1]
+         # alone it needs 8 pieces x 64 KiB at 40 KiB/s = 13 s; dropped after its first window and asked again it is as fast as the rest
+-        self.assertLess(took, 8.0, f"{took:.1f}s")
++        # 11 s, not 8: a GitHub macOS runner took 8.2 s for the dropped-and-asked-again run (2.9 s on a Linux PC); without the drop it cannot be under 13 s
++        self.assertLess(took, 11.0, f"{took:.1f}s")
+         self.assertGreaterEqual(starts.count(crawler_at), 1)
+         self.assertTrue(any(s > crawler_at and s < crawler_at + 8 * CHUNK for s in starts), starts)        # asked again from where it had got to, not from the start
+ 
+diff --git a/terminal/tools/test_setup_qwen4_mac.py b/terminal/tools/test_setup_qwen4_mac.py
+index 30a3fb03a..e1f2e3785 100644
+--- a/terminal/tools/test_setup_qwen4_mac.py
++++ b/terminal/tools/test_setup_qwen4_mac.py
+@@ -152,6 +152,10 @@ class Chain(unittest.TestCase):
+                 first = len(ran)
+                 self.assertEqual(setup.qwen4_metal_prepare(paths, strata, ple, tok_files(root), mtp), True)
+             self.assertEqual((first, len(ran)), (4, 4))                                               # nothing ran the second time
++            # the first run's outputs are minutes old when the model changes (the conversion alone takes ~30 s); written a moment ago, the new dense GGUF and the
++            # pack mark can share one tick of the Windows clock (~15 ms), and an equal time counts as fresh (the 2026-12-20 Windows runner ran no pack)
++            for made in (paths["gguf"], paths["pack"] / ".strata-pack-fixed"):
++                os.utime(made, (time.time() - 120, time.time() - 120))
+             with mock.patch.multiple(setup, run=fake_tools(ran), qwen4_ensure_zstd=lambda: None, say=lambda *x, **y: None):
+                 # a newer .strata: the conversion and what depends on it run again, not the draft layer.  A minute ahead, not "now": the outputs were written a moment ago, and on Windows
+                 # (a system clock that ticks every ~15 ms, a file time taken from it) "now" can equal or trail their time, so the step looked fresh (the 2026-12-15 Windows runner)
 diff --git a/tools/release_manifest.py b/tools/release_manifest.py
 index 088be7e16..d107af2ed 100644
 --- a/tools/release_manifest.py

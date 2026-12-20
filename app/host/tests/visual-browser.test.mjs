@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
+import { createServer } from 'node:http';
 import { createVisualBrowserManager, validateBrowserTarget, readDevToolsPortFile } from '../server/visual-browser.mjs';
 import {
   extractLatestHtmlFromHistory,
@@ -33,8 +34,11 @@ test('a system browser inherits the environment recorded before AppImage hooks',
   if (!browser.found) return t.skip('No system browser is installed');
 
   const dir = mkdtempSync(join(tmpdir(), 'strata-vb-env-'));
-  const page = join(dir, 'index.html');
-  writeFileSync(page, '<h1>External environment probe</h1>');
+  // The page comes from a loopback server, not file:///tmp: a snap-packaged Chromium has its own /tmp and cannot open the file (ERR_FILE_NOT_FOUND).
+  // What is tested is the browser's environment, not file:// access.
+  const server = createServer((req, res) => { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end('<h1>External environment probe</h1>'); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const pageUrl = `http://127.0.0.1:${server.address().port}/`;
   const wrapper = join(dir, 'browser');
   writeFileSync(wrapper, `#!/bin/sh
 [ -z "$APPDIR" ] && [ "$STRATA_TEST_BROWSER_ENV" = original ] || exit 127
@@ -51,7 +55,7 @@ exec "$STRATA_TEST_BROWSER" "$@"
   Object.assign(process.env, changed);
   const manager = createVisualBrowserManager({ findBrowserImpl: () => ({ ...browser, path: wrapper }) });
   try {
-    const result = await manager.open('appimage-env', { url: pathToFileURL(page).href, workspacePath: dir });
+    const result = await manager.open('appimage-env', { url: pageUrl, workspacePath: dir });
     assert.match(result.text, /External environment probe/);
   } finally {
     for (const [key, value] of Object.entries(saved)) {
@@ -59,6 +63,7 @@ exec "$STRATA_TEST_BROWSER" "$@"
       else process.env[key] = value;
     }
     await manager.close();
+    await new Promise(resolve => server.close(resolve));
     rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -152,6 +152,10 @@ class Chain(unittest.TestCase):
                 first = len(ran)
                 self.assertEqual(setup.qwen4_metal_prepare(paths, strata, ple, tok_files(root), mtp), True)
             self.assertEqual((first, len(ran)), (4, 4))                                               # nothing ran the second time
+            # the first run's outputs are minutes old when the model changes (the conversion alone takes ~30 s); written a moment ago, the new dense GGUF and the
+            # pack mark can share one tick of the Windows clock (~15 ms), and an equal time counts as fresh (the 2026-12-20 Windows runner ran no pack)
+            for made in (paths["gguf"], paths["pack"] / ".strata-pack-fixed"):
+                os.utime(made, (time.time() - 120, time.time() - 120))
             with mock.patch.multiple(setup, run=fake_tools(ran), qwen4_ensure_zstd=lambda: None, say=lambda *x, **y: None):
                 # a newer .strata: the conversion and what depends on it run again, not the draft layer.  A minute ahead, not "now": the outputs were written a moment ago, and on Windows
                 # (a system clock that ticks every ~15 ms, a file time taken from it) "now" can equal or trail their time, so the step looked fresh (the 2026-12-15 Windows runner)

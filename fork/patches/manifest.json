@@ -19,6 +19,12 @@
     "terminal/tests/terminal/test_connections.py",
     "terminal/tests/terminal/test_drafting_tuned.py",
     ".github/workflows/terminal-minimal-server.yml",
+    "engine/src/quant/x86/dot_avx512.cpp",
+    "terminal/tests/snapshot/world.py",
+    "app/host/tests/nemochonk-reserve.test.mjs",
+    "app/host/tests/visual-browser.test.mjs",
+    "terminal/tools/test_setup_download_tail.py",
+    "terminal/tools/test_setup_qwen4_mac.py",
     ".github/workflows/check.yml",
     ".github/workflows/snapshot.yml",
     "app/host/tests/component-updates.test.mjs",
@@ -67,5 +73,5 @@
     "docs/TROUBLESHOOTING.md",
     "docs/CLOSING.md"
   ],
-  "sha256": "c70ec198b56b3c4650b6b3b6e0d314cab6e20dbc4d9c27bd759a1aa43f9ae08c"
+  "sha256": "a2f12b15f20022f268cf1ecbbb6951f84b59ad329e0d9b6b286073ca513bde9f"
 }
