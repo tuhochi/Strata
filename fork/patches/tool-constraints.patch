@@ -1,3 +1,35 @@
+diff --git a/.github/workflows/check.yml b/.github/workflows/check.yml
+index 48cee2705..90d3c3c17 100644
+--- a/.github/workflows/check.yml
++++ b/.github/workflows/check.yml
+@@ -63,6 +63,12 @@ on:
+ permissions:
+   contents: read
+ 
++# Fork: strict tool-name masking is on by default in this fork and needs the token-mask engine, which the upstream suites'
++# stub engines do not have. They run with the documented opt-out, as in terminal-minimal-server.yml; that workflow also
++# runs the constraint tests with the strict default (no mask environment).
++env:
++  STRATA_TOOL_MASK_STRICT: "0"
++
+ concurrency:
+   group: checks-${{ github.ref }}
+   cancel-in-progress: true
+diff --git a/.github/workflows/snapshot.yml b/.github/workflows/snapshot.yml
+index cc876f179..ec334ae86 100644
+--- a/.github/workflows/snapshot.yml
++++ b/.github/workflows/snapshot.yml
+@@ -58,8 +58,9 @@ jobs:
+         # 2026-12-15: 80 tests now (Linux CI 9m26s); the Windows job reached 50 of them in the 1800 s and timed out on the pushes of 12-12 to 12-15.  So the Windows job is
+         # four jobs, each a quarter of the test files (tools/check --shard, as for the Python tests); the slowest quarter is the drafting round trips, ~3 min on a Linux box.
+         include:
++          # Fork: the Linux job ran past tools/check's 900 s twice on the fork (upstream v0.2.35: 12m53s), so it gets the Windows jobs' scale.
+           - os: ubuntu-24.04
+-            timeout_scale: 1
++            timeout_scale: 2
+           - { os: windows-2022, timeout_scale: 2, shard: "1/4" }
+           - { os: windows-2022, timeout_scale: 2, shard: "2/4" }
+           - { os: windows-2022, timeout_scale: 2, shard: "3/4" }
 diff --git a/.github/workflows/terminal-minimal-server.yml b/.github/workflows/terminal-minimal-server.yml
 index eee548dd8..39f445dd8 100644
 --- a/.github/workflows/terminal-minimal-server.yml
@@ -154,10 +186,10 @@ index 4ba05daa1..168cf7e0d 100644
  
  - Context is chosen in setup (8K-262K). Requests longer than that are refused, never cut silently.
 diff --git a/docs/TROUBLESHOOTING.md b/docs/TROUBLESHOOTING.md
-index 596a52d14..1b7f3e9ee 100644
+index 596a52d14..835c0a3b7 100644
 --- a/docs/TROUBLESHOOTING.md
 +++ b/docs/TROUBLESHOOTING.md
-@@ -260,6 +260,14 @@ context. Do not look for `SETUP.bat` in an app install.
+@@ -260,6 +260,15 @@ context. Do not look for `SETUP.bat` in an app install.
  The monitor plugged into the graphics card and other GPU programs take VRAM from the expert cache; RAM running below its
  rated speed (enable EXPO/XMP in the BIOS) slows the CPU half.
  
@@ -167,7 +199,8 @@ index 596a52d14..1b7f3e9ee 100644
 +reconnects and no request is sent twice. `STRATA_SOCKET_DIAGNOSTICS=1` writes one JSON line per failed connection to the
 +server's log (where the handle was opened, duplicated and closed), without the request's content. Add that line to a
 +report. In a fault-injection test on macOS (Apple Silicon, Python 3.12.15) the guard kept the bytes of 1,000 requests per
-+position (before the header, before the body, inside the body) intact. It covers a lost handle, not every possible cause.
++position (before the header, before the body, inside the body) intact. It covers a lost handle, not every possible cause. Both settings are for macOS and Linux:
++on Windows a connection is not a file descriptor, and its tests are skipped there.
 +
  **An earlier reply that came back empty is gone from the chat history (0.1.40, #843).**
  The server leaves out finished assistant turns that have no text, so the next reply does not copy the empty ones.
@@ -4008,15 +4041,18 @@ index 000000000..844e8a31d
 +    unittest.main()
 diff --git a/terminal/serve/test_guarded_connection.py b/terminal/serve/test_guarded_connection.py
 new file mode 100644
-index 000000000..401d05498
+index 000000000..ff0306bde
 --- /dev/null
 +++ b/terminal/serve/test_guarded_connection.py
-@@ -0,0 +1,206 @@
+@@ -0,0 +1,212 @@
 +import os
 +import socket
 +import unittest
 +
 +from serve.guarded_connection import GuardedConnection
++
++POSIX_SOCKETS = unittest.skipIf(os.name != "posix",
++                                "a Windows socket is a handle, not a file descriptor: os.close, os.fstat and os.dup2 cannot reach it")
 +
 +
 +class GuardedConnectionTests(unittest.TestCase):
@@ -4028,6 +4064,7 @@ index 000000000..401d05498
 +        self.reader = self.guard.makefile("rb", 8)
 +        self.addCleanup(self.reader.close)
 +
++    @POSIX_SOCKETS
 +    def test_loss_after_buffered_header_preserves_exact_body_and_reply(self):
 +        self.client.sendall(b"HEAD\nabc")
 +        self.assertEqual(self.reader.readline(), b"HEAD\n")
@@ -4038,6 +4075,7 @@ index 000000000..401d05498
 +        self.assertEqual(self.client.recv(2), b"ok")
 +        self.assertIsNone(self.guard.reserve)
 +
++    @POSIX_SOCKETS
 +    def test_reassigned_descriptor_cannot_supply_another_requests_bytes(self):
 +        with socket.socket() as listener:
 +            listener.bind(("127.0.0.1", 0))
@@ -4146,6 +4184,7 @@ index 000000000..401d05498
 +        self.assertFalse(report["fd_valid"])
 +        self.assertIn("os_close", [e["operation"] for e in report["recent_events"]])
 +
++    @POSIX_SOCKETS
 +    def test_reader_keeps_completed_bytes_on_close_error(self):
 +        from unittest.mock import patch
 +        reports = self._record_failures()
@@ -4396,10 +4435,10 @@ index 9b02fb92d..9f7451d21 100644
          self.assertEqual(plain.get("HIP_VISIBLE_DEVICES"), os.environ.get("HIP_VISIBLE_DEVICES"))
 diff --git a/terminal/serve/test_socket_lifecycle.py b/terminal/serve/test_socket_lifecycle.py
 new file mode 100644
-index 000000000..704cae1f5
+index 000000000..02b819b9c
 --- /dev/null
 +++ b/terminal/serve/test_socket_lifecycle.py
-@@ -0,0 +1,185 @@
+@@ -0,0 +1,194 @@
 +import errno
 +import json
 +import os
@@ -4408,6 +4447,9 @@ index 000000000..704cae1f5
 +import unittest
 +from unittest.mock import patch
 +from serve.socket_lifecycle import SocketLifecycle, diagnostics
++
++POSIX_SOCKETS = unittest.skipIf(os.name != "posix",
++                                "a Windows socket is a handle, not a file descriptor: os.close, os.fstat and os.dup2 cannot reach it")
 +
 +
 +class SocketLifecycleTests(unittest.TestCase):
@@ -4435,6 +4477,7 @@ index 000000000..704cae1f5
 +        self.assertEqual(self.reports[0]['owner']['sequence'], 1)
 +        self.assertEqual(len(self.audit.by_id), 1)
 +
++    @POSIX_SOCKETS
 +    def test_reused_descriptor_is_not_the_original_connection(self):
 +        with socket.socket() as listener:
 +            listener.bind(('127.0.0.1', 0))
@@ -4452,6 +4495,7 @@ index 000000000..704cae1f5
 +                        self.assertEqual(original.getpeername(), second.getsockname())
 +                        self.assertNotEqual(first.getsockname(), second.getsockname())
 +
++    @POSIX_SOCKETS
 +    def test_external_fd_close_identifies_responsible_python_call(self):
 +        left, right = socket.socketpair()
 +        self.addCleanup(right.close)
@@ -4507,6 +4551,7 @@ index 000000000..704cae1f5
 +        finally:
 +            left.detach()
 +
++    @POSIX_SOCKETS
 +    def test_failed_duplicate_is_a_call_attempt_not_evidence_of_a_close(self):
 +        left, right = socket.socketpair()
 +        self.addCleanup(left.close)
@@ -4538,6 +4583,7 @@ index 000000000..704cae1f5
 +        self.assertEqual(report['fd'], -1)
 +        self.assertIn('socket_real_close', [e['operation'] for e in report['recent_events']])
 +
++    @POSIX_SOCKETS
 +    def test_payloads_and_error_text_are_never_emitted(self):
 +        left, right = socket.socketpair()
 +        self.addCleanup(left.close); self.addCleanup(right.close)
@@ -4552,6 +4598,7 @@ index 000000000..704cae1f5
 +        with patch.dict(os.environ, {'STRATA_SOCKET_DIAGNOSTICS': '0'}):
 +            self.assertIsNone(diagnostics())
 +
++    @POSIX_SOCKETS
 +    def test_darwin_reports_defunct_state_without_clearing_socket_errors(self):
 +        left, right = socket.socketpair()
 +        self.addCleanup(left.close)
@@ -4564,6 +4611,7 @@ index 000000000..704cae1f5
 +        self.assertTrue(self.reports[0]['darwin_defunct'])
 +        self.assertTrue(self.reports[0]['fd_valid'])
 +
++    @POSIX_SOCKETS
 +    def test_optional_darwin_diagnostic_can_be_unavailable(self):
 +        left, right = socket.socketpair()
 +        self.addCleanup(left.close)

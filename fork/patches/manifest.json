@@ -19,6 +19,8 @@
     "terminal/tests/terminal/test_connections.py",
     "terminal/tests/terminal/test_drafting_tuned.py",
     ".github/workflows/terminal-minimal-server.yml",
+    ".github/workflows/check.yml",
+    ".github/workflows/snapshot.yml",
     "app/host/tests/component-updates.test.mjs",
     "terminal/tests/desktop/test_tester_readme.py",
     "terminal/tests/terminal/launch_support.py",
@@ -65,5 +67,5 @@
     "docs/TROUBLESHOOTING.md",
     "docs/CLOSING.md"
   ],
-  "sha256": "29e6bc343ee8c469ee6f261764ce3a1fb490d693cbcace8bd178a32a8db381a7"
+  "sha256": "6a5572935313761e1cd8bcd603066f571c9972152eaf4ea063a630f7f5e75b85"
 }

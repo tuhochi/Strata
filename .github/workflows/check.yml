@@ -63,6 +63,12 @@ on:
 permissions:
   contents: read
 
+# Fork: strict tool-name masking is on by default in this fork and needs the token-mask engine, which the upstream suites'
+# stub engines do not have. They run with the documented opt-out, as in terminal-minimal-server.yml; that workflow also
+# runs the constraint tests with the strict default (no mask environment).
+env:
+  STRATA_TOOL_MASK_STRICT: "0"
+
 concurrency:
   group: checks-${{ github.ref }}
   cancel-in-progress: true
