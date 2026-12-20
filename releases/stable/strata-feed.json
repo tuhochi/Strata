@@ -7,12 +7,12 @@
     "format": "tar.gz",
     "installed_bytes": 143693617,
     "platform": "macos-arm64",
-    "sha256": "ab0dd8934749fa1f84503b75510b36f74d5d15bc63e80c28be9b93df41ddb016",
-    "size": 47187764,
-    "url": "https://raw.githubusercontent.com/tuhochi/Strata/v0.2.35-p1/releases/v0.2.35-p1/control/strata-control-0.1.85.1-macos-arm64.tar.gz"
+    "sha256": "bb640d07d00cd3a6ed0734b1bb57ff8e8accd4ebd7f4e15e761a414194bdeef5",
+    "size": 47187790,
+    "url": "https://raw.githubusercontent.com/tuhochi/Strata/v0.2.35-p2/releases/v0.2.35-p2/control/strata-control-0.1.85.2-macos-arm64.tar.gz"
    }
   ],
-  "version": "0.1.85.1"
+  "version": "0.1.85.2"
  },
  "dsv41": {
   "packages": [
@@ -44,25 +44,25 @@
      "apple-gpu"
     ],
     "backend": "metal",
-    "build_id": "cba53c148a3b828fac3e5e24dc3bc7af50948f06",
+    "build_id": "250e7133b94cedd1e402c5a242262e533fec0b24",
     "format": "tar.gz",
     "installed_bytes": 7959279,
-    "manifest_sha256": "ace2824737dd28fdb70987bafeb51bdde1e3b0e7adf82e8e381bedc8e8c9593a",
+    "manifest_sha256": "cd615a1be056e7511447a8996e863e4b547ee4b8f6332daa8a5d345178d4ea42",
     "min_driver": {},
     "min_runtime": null,
     "notes": "",
     "platform": "macos-arm64",
-    "sha256": "d4b7fd05d40c92f5b1253bca93af362562ccd5b9d41f815dbe068b10b8fc3a5b",
-    "size": 3131114,
-    "url": "https://raw.githubusercontent.com/tuhochi/Strata/v0.2.35-p1/releases/v0.2.35-p1/engine/strata-engine-engine.tar.gz",
+    "sha256": "fb0cee9d3f682248d854d6ca0de0183f0643f66b7d85abf1ec97a25eb1f150c5",
+    "size": 3131148,
+    "url": "https://raw.githubusercontent.com/tuhochi/Strata/v0.2.35-p2/releases/v0.2.35-p2/engine/strata-engine-engine.tar.gz",
     "variant": "",
-    "version": "0.1.85.1"
+    "version": "0.1.85.2"
    }
   ]
  },
  "expires_at": null,
  "feed": "strata-updates",
- "generated_at": "2026-12-20T12:58:39Z",
+ "generated_at": "2026-12-20T14:50:23Z",
  "schema_version": 1,
- "sequence": 13
+ "sequence": 14
 }
