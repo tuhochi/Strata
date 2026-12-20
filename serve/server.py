@@ -80,6 +80,8 @@ from strata_control import user_args  # noqa: E402
 from strata_control import gpu_roles  # noqa: E402
 from serve import ready as ready_file  # noqa: E402
 from serve import owner_guard  # noqa: E402
+from serve import socket_lifecycle
+from serve.guarded_connection import GuardedConnection
 from serve import launch_identity  # noqa: E402
 from serve import logit_bias as bias_api  # noqa: E402
 from serve import lifeline  # noqa: E402
@@ -6813,7 +6815,8 @@ class Service:
                             rate_txt = f"{rate:.1f} tok/s" if rate is not None else "no speed"
                             print(f"[strata] done: {n} tokens in {el:.0f} s ({rate_txt}) "
                                   f"({finish}, cancel={cancel.is_set()}){hit_msg}", flush=True)
-                            if finish == "length" and parser.state in ("reasoning", "rcall"):   # #530
+                            if (finish == "length" and not (repeated or looped) and n >= max_new
+                                    and parser.state in ("reasoning", "rcall")):   # #530
                                 print("[strata] the reply reached max tokens while still thinking, so it has no "
                                       "answer: a thinking budget (reasoning_budget_tokens, in the request or in "
                                       "strata-<model>.json for every request) leaves room to answer", flush=True)
@@ -7649,6 +7652,7 @@ def make_handler(svc: Service):
         record = None                                       # #332: this request's monitor record, if kept
         watch_done = None                                   # #430 #431: stops this request's disconnect watcher
         cancel_event = None                                 # active generation owned by this handler
+        client_disconnected = False                         # distinguish client EOF from service cancellation
         body_read = False                                   # whether a handler took this request's body
         DRAIN_SECONDS = 5                                   # the longest an unread body is read and dropped
 
@@ -7836,6 +7840,7 @@ def make_handler(svc: Service):
                     except (OSError, ValueError):            # the socket was closed here: the request has ended
                         return
                     if gone and not done.is_set():
+                        self.client_disconnected = True
                         self._note(outcome="disconnected")
                         svc.note_client_disconnect(cancel)
                         return
@@ -8863,7 +8868,19 @@ def make_handler(svc: Service):
                 return self._json(503, responses_error_body(str(e), "server_error", code="server_error"))
 
             def check(text, finish):
-                return validated_json(text, validator, finish)
+                try:
+                    return validated_json(text, validator, finish)
+                except StructuredOutputError:
+                    # Only the non-streaming response can still send an HTTP 502.
+                    audit = getattr(self.server, "socket_diagnostics", None)
+                    if audit is not None and not req.get("stream"):
+                        try:
+                            audit.emit({"event": "strata_structured_output_failed", "at_ns": time.time_ns(),
+                                        "http_status": 502, "peer_port": self.client_address[1],
+                                        "finish": finish if finish in ("length", "stop") else "other"})
+                        except Exception:
+                            pass  # The diagnostic cannot change the response.
+                    raise
 
             def events():
                 yield from asm.start()
@@ -8877,10 +8894,24 @@ def make_handler(svc: Service):
                         done = x
                 if done is not None and done["finish"] != "cancel" and not cancel.is_set():
                     yield from asm.finish(done, check)
+                elif self.client_disconnected:
+                    raise ClientGone()
+                elif cancel.is_set() or done is not None:
+                    # A delta or in-progress snapshot is never a final answer. Preserve the drain retry contract.
+                    if svc.draining:
+                        raise ResponsesError("this instance is draining", code="server_draining",
+                                             status=503, kind="server_error")
+                    raise ResponsesError("generation cancelled by the server", code="server_error",
+                                         status=503, kind="server_error")
+                else:
+                    raise ResponsesError("generation ended without a final result", code="server_error",
+                                         status=500, kind="server_error")
             items = self._capture(events(), "responses")
             if not req.get("stream"):
                 try:
                     result = responses_api.collect(items)
+                except ResponsesError as e:
+                    return self._json(e.status, e.body(), retry_after=1 if e.code == "server_draining" else None)
                 except StructuredOutputError as e:
                     return self._json(502, responses_error_body(str(e), "server_error",
                                                                 code="structured_output_failed"))
@@ -9073,11 +9104,31 @@ class Server(ThreadingHTTPServer):
     request_queue_size = max(5, int(os.environ.get("STRATA_HTTP_BACKLOG") or 256))
 
     def __init__(self, server_address, RequestHandlerClass, bind_and_activate=True):
+        self.socket_diagnostics = socket_lifecycle.diagnostics()
         if ":" in server_address[0]:
             self.address_family = socket.AF_INET6
         super().__init__(server_address, RequestHandlerClass, bind_and_activate)
 
+    def get_request(self):
+        request, peer = super().get_request()
+        audit = self.socket_diagnostics
+        if audit is not None:
+            audit.accepted(request, peer)
+        if os.environ.get("STRATA_GUARD_HTTP_READS") == "1":
+            try:
+                request = GuardedConnection(request, audit)
+            except OSError:
+                # A spare descriptor is optional under resource pressure.
+                pass
+        return request, peer
+
     def handle_error(self, request, client_address):
+        audit = getattr(self, "socket_diagnostics", None)
+        if audit is not None:
+            try:
+                audit.failure(request.current if isinstance(request, GuardedConnection) else request, sys.exc_info()[1])
+            except Exception:
+                pass  # The diagnostic cannot replace normal error handling.
         if not isinstance(sys.exc_info()[1], ConnectionError):   # a client that hangs up needs no stack trace
             super().handle_error(request, client_address)
 
