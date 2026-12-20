@@ -34,7 +34,7 @@ jobs:
   fake-engine:
     name: Linux / minimal runtime and JSON validation
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40                  # the fork adds constraint and cancel-answer suites; upstream alone takes ~18.5 of 20 min (v0.2.35)
     steps:
       - uses: actions/checkout@v7
         with:
