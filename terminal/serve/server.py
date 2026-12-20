@@ -5087,12 +5087,21 @@ class Service:
             return self.admission_reserved
 
     def cancel_owned_requests(self) -> int:
-        """Cancel only requests admitted by this Service, never unrelated GPU work."""
+        """Cancel only requests admitted by this Service, never unrelated GPU work.  A request still running is marked
+        as cancelled by the server (server_cancelled): its client may still be waiting, so it is told so (a 503 or an
+        error event), never given the text so far as if it were the whole answer."""
         with self.status_lock:
             active = list(self.active_cancels)
-        for cancel in active:
-            cancel.set()
+            for cancel in active:
+                if not cancel.is_set():                  # (one its client already left stays the client's)
+                    cancel._strata_server_cancel = True
+                cancel.set()
         return len(active)
+
+    def stopping(self) -> ServerStopping:
+        """The error for a request the server cancelled while its client may still be waiting."""
+        return ServerStopping("this instance is draining; retry against the next instance" if self.draining
+                              else "the server cancelled this request; retry it")
 
     def slot_action(self, slot: str, action: str, filename) -> tuple[int, dict]:
         """llama-server's POST /slots/{id}?action=save|restore {"filename": ...}: the conversation the engine holds,
@@ -7361,7 +7370,8 @@ class Service:
                             print(f"[strata] done: {n} tokens in {el:.0f} s ({rate_txt}) "
                                   f"({finish}, cancel={cancel.is_set()}{why_msg}){hit_msg} "
                                   f"[request {request_id}, {time.strftime('%Y-%m-%d %H:%M:%S')}]", flush=True)
-                            if finish == "length" and parser.state in ("reasoning", "rcall"):   # #530
+                            if (finish == "length" and not (repeated or looped) and n >= max_new
+                                    and parser.state in ("reasoning", "rcall")):   # #530 (a repetition stop is no budget)
                                 print("[strata] the reply reached max tokens while still thinking, so it has no "
                                       "answer: a thinking budget (reasoning_budget_tokens, in the request or in "
                                       "strata-<model>.json for every request) leaves room to answer", flush=True)
@@ -7608,6 +7618,19 @@ def run_with_mcp(svc: Service, hub, messages, tools, kw, ids, thinking, max_new,
     yield "done", {**done, "completion_tokens": total, "prompt_tokens": len(ids)}
 
 
+def server_cancelled(cancel) -> bool:
+    """The server ended this request (Service.cancel_owned_requests, at a drain deadline), not its client: the client
+    may still be waiting for an answer and is told the request failed."""
+    return bool(getattr(cancel, "_strata_server_cancel", False))
+
+
+def client_left(cancel) -> bool:
+    """The client ended this request (Service.note_client_disconnect: the watcher saw it hang up, or a write failed):
+    nothing is written to it any more."""
+    return (cancel is not None and cancel.is_set() and not server_cancelled(cancel)
+            and getattr(cancel, "_strata_cancel_why", None) is not None)
+
+
 # ------------------------------------------------------------------------------------------------ OpenAI
 
 
@@ -7707,6 +7730,10 @@ def openai_chunks(svc: Service, req: dict, ids, thinking, tools, max_new, cancel
                                                           "arguments": json.dumps(ev.call.arguments, ensure_ascii=False)}}]})
                 calls += 1
         else:
+            if x["finish"] == "cancel" and client_left(cancel):
+                raise ClientGone()                 # no reply to a client that left
+            if x["finish"] == "cancel" and server_cancelled(cancel):
+                raise svc.stopping()               # a 503 or the stream's error object, never a cut-off "stop"
             answered_done = True
             # a streamed call without its final tool_call is one the output ended inside: not "tool_calls" (#211)
             yield from first()                     # an empty answer still opens with the role
@@ -7854,6 +7881,10 @@ def anthropic_events(svc: Service, req: dict, ids, thinking, tools, max_new, can
                 yield "content_block_delta", {"type": "content_block_delta", "index": index, "delta": {
                     "type": "input_json_delta", "partial_json": json.dumps(ev.call.arguments, ensure_ascii=False)}}
         else:
+            if x["finish"] == "cancel" and client_left(cancel):
+                raise ClientGone()                 # no reply to a client that left
+            if x["finish"] == "cancel" and server_cancelled(cancel):
+                raise svc.stopping()               # a 503 or an error event, never a cut-off "end_turn"
             if open_kind is not None:
                 yield close()
             stop = "stop_sequence" if x.get("stop_sequence") is not None else \
@@ -8795,8 +8826,13 @@ def make_handler(svc: Service):
             except EngineStuck as e:                         # an unload or restart that could not end the engine
                 self._json(503, {"error": {"type": "server_error", "message": str(e)}})
 
+            except ServerStopping as e:                      # the server cancelled it before the answer started
+                self._server_stopped(path, e)
             except ClientGone:                               # #1999: the client left while the request was prepared
-                self._note(outcome="disconnected")
+                if server_cancelled(self.cancel_event):      # ... or the server cancelled it: the client still waits
+                    self._server_stopped(path, svc.stopping())
+                else:
+                    self._note(outcome="disconnected")
             except (ConnectionError, TimeoutError):
                 self._note(outcome="disconnected")
                 raise                                        # as before #332: the server's own handling
@@ -9231,6 +9267,8 @@ def make_handler(svc: Service):
                 self._chat_failed(str(e))   # headers are sent, so no 400 now
             except (GpuBusy, EngineStarting, EngineStuck, ModelBusy) as e:
                 self._chat_failed(str(e))   # _post's handler would write HTTP into the stream's body
+            except ServerStopping as e:                      # the server cancelled it: no finish_reason, an error
+                self._chat_failed(str(e), "server_error", self._stopping_code())
             except ClientGone:
                 raise
             except Exception:                                # no silent end: the client would take it for a whole answer
@@ -9241,6 +9279,20 @@ def make_handler(svc: Service):
             import traceback
             print("[strata] error in a started stream:\n" + traceback.format_exc(), flush=True)
             return "the server failed while answering; the server's log has the details"
+
+        def _stopping_code(self):
+            return "server_draining" if svc.draining else "server_error"
+
+        def _server_stopped(self, path, e):
+            """A request the server cancelled before its answer started: a 503 the client can retry, in the route's
+            error format.  Once the answer has started the route's stream says it with its own error event."""
+            error = {"type": "server_error", "code": self._stopping_code(), "message": str(e)}
+            self._note(error=error)
+            if getattr(self, "answer_started", False):
+                return
+            body = responses_error_body(str(e), "server_error", code=error["code"]) if path == "/v1/responses" \
+                else {"error": error}
+            self._json(503, body, retry_after=1)
 
         def _chat_failed(self, message, kind="server_error", code=None):
             """A chat stream that cannot finish: the error object, then [DONE] (#5633).  No chunk with a made-up
@@ -9282,6 +9334,8 @@ def make_handler(svc: Service):
             try:
                 ids, thinking, tools, max_new, asm, validator, req, force = self._responses_prepare(req, cancel)
             except ClientGone:
+                if server_cancelled(cancel):                 # the server cancelled it: the client still waits
+                    return self._server_stopped("/v1/responses", svc.stopping())
                 self._note(outcome="disconnected")
                 return
             except ResponsesError as e:
@@ -9294,7 +9348,19 @@ def make_handler(svc: Service):
                                   headers={"Retry-After": int(ra)} if ra else None)
 
             def check(text, finish):
-                return validated_json(text, validator, finish)
+                try:
+                    return validated_json(text, validator, finish)
+                except StructuredOutputError:
+                    # STRATA_SOCKET_DIAGNOSTICS: a rejected answer is an output failure on an intact connection
+                    audit = getattr(self.server, "socket_diagnostics", None)
+                    if audit is not None and not req.get("stream"):
+                        try:
+                            audit.emit({"event": "strata_structured_output_failed", "at_ns": time.time_ns(),
+                                        "http_status": 502, "peer_port": self.client_address[1],
+                                        "finish": finish if finish in ("length", "stop") else "other"})
+                        except Exception:
+                            pass                             # the diagnostic cannot change the response
+                    raise
 
             def events():
                 yield from asm.start()
@@ -9316,12 +9382,15 @@ def make_handler(svc: Service):
                         done = x
                 if done is not None and done["finish"] != "cancel" and not cancel.is_set():
                     yield from asm.finish(done, check)
+                elif client_left(cancel):
+                    raise ClientGone()                       # nothing is written to a client that left
                 elif cancel.is_set() or (done or {}).get("finish") == "cancel":
                     # no final event exists: collect() must not read the last delta as the answer, a stream must not
-                    # end without response.failed.  Cancelled by cancel_owned_requests, or by a client that left
-                    if svc.draining:
-                        raise ServerStopping("this instance is draining; retry against the next instance")
-                    raise ClientGone()
+                    # end without response.failed.  Cancelled by the server (cancel_owned_requests) or by the engine
+                    raise svc.stopping()
+                else:                                        # no done at all: never a delta taken for the answer
+                    raise ResponsesError("generation ended without a final result", code="server_error",
+                                         status=500, kind="server_error")
             items = self._capture(events(), "responses")
             if not req.get("stream"):
                 try:
@@ -9333,7 +9402,7 @@ def make_handler(svc: Service):
                     return self._json(429, responses_error_body(str(e), "server_error",
                                                                 code="queue_wait_timeout"), retry_after=1)
                 except ServerStopping as e:                  # as a request refused while draining
-                    return self._json(503, responses_error_body(str(e), "server_error", code="server_draining"),
+                    return self._json(503, responses_error_body(str(e), "server_error", code=self._stopping_code()),
                                       retry_after=1)
                 except EngineDied as e:
                     return self._json(503, responses_error_body(died_note(e), "server_error",
@@ -9556,6 +9625,8 @@ def make_handler(svc: Service):
                 self.wfile.write(b"event: error\ndata: " + json.dumps(err).encode() + b"\n\n")
             except (GpuBusy, EngineStarting, EngineStuck, ModelBusy) as e:   # _post would write HTTP into the stream's body
                 self._anthropic_failed(str(e), "overloaded_error" if isinstance(e, GpuBusy) else "api_error")
+            except ServerStopping as e:                      # the server cancelled it: an error event, no message_stop
+                self._anthropic_failed(str(e), "api_error")
             except ClientGone:
                 raise
             except Exception:                                # no silent end: the client would take it for a whole answer
