@@ -337,10 +337,56 @@ class Pipeline:
                         'rerun_modules': sorted(modules), 'all_original_failures_rechecked': True,
                         'full_suite_repeated_after_correction': False,
                         'basis': 'Only reviewed test fixtures, patch export and maintenance changed; runtime code is identical in Git.'}
-        result = self.checked('main', [PYTHON, '-m', 'pytest', 'tests',
+        result = self.command('main', [PYTHON, '-m', 'pytest', 'tests',
             *sorted(str(p.relative_to(terminal)) for p in (terminal / 'tools').glob('test_*.py')),
             '--ignore=tests/terminal/test_launch_tui_walk.py', '--junitxml=' + str(main_xml), '-q'], cwd=terminal, env=main_env)
         result['counts'] = junit_counts(main_xml)
+        if result['returncode']:
+            result = self.snapshot_baseline(result, main_xml, main_env)
+        return result
+
+    def snapshot_baseline(self, result, main_xml, env):
+        # The config snapshot reads the HOST's AMD cards (serve/hip_graph_env.py -> hip_card_repair.card_archs).
+        # On a maintenance host with a gfx103x GPU (bolder: the Raphael iGPU, gfx1036) every simulated HIP
+        # machine gets the RX 6000 rule.  Accepted only when exactly these failures reproduce on the current
+        # upstream AND both trees pass the whole snapshot suite as on a runner without an AMD card.
+        nodes = [n for n in ET.parse(main_xml).iter('testcase')
+                 if n.find('failure') is not None or n.find('error') is not None]
+        snapshot = 'tests.snapshot.test_config_snapshot.ConfigSnapshot'
+        if (result['returncode'] != 1 or not nodes or any(n.attrib.get('classname') != snapshot for n in nodes)
+                or any('DEBUG_HIP_GRAPH_SEGMENT_SCHEDULING' not in ET.tostring(n, encoding='unicode') for n in nodes)):
+            raise RuntimeError('main failed; see ' + result['log'])
+        archs = subprocess.check_output([PYTHON, '-c', 'from serve import hip_card_repair; '
+                                         'print(" ".join(hip_card_repair.card_archs().values()))'],
+                                        cwd=ROOT / 'terminal', env=env, text=True).split()
+        if not any(a.lower().startswith('gfx103') for a in archs):
+            raise RuntimeError('Snapshot failures without a gfx103x host card; see ' + result['log'])
+        failed = sorted({n.attrib['name'] for n in nodes})
+        ids = ['tests/snapshot/test_config_snapshot.py::ConfigSnapshot::' + name for name in failed]
+        upstream = self.upstream_tree()
+        xml = self.work / 'baseline-snapshot.xml'
+        baseline = self.command('baseline-snapshot', [PYTHON, '-m', 'pytest', *ids, '-q', '-p', 'no:cacheprovider',
+                                                      '--junitxml=' + str(xml)], cwd=upstream / 'terminal', env=env)
+        reproduced = sorted({n.attrib['name'] for n in ET.parse(xml).iter('testcase')
+                             if n.find('failure') is not None or n.find('error') is not None})
+        if baseline['returncode'] != 1 or reproduced != failed:
+            raise RuntimeError('Snapshot failures not reproduced on current upstream')
+        plugin = self.work / 'no-amd-card'
+        plugin.mkdir(exist_ok=True)
+        (plugin / 'no_amd_card.py').write_text('def pytest_configure(config):\n'
+                                               '    from serve import hip_card_repair\n'
+                                               '    hip_card_repair.card_archs = lambda *a, **k: {}\n')
+        quiet = {**env, 'PYTHONPATH': str(plugin)}
+        controls = {}
+        for name, tree in [('snapshot-without-amd-card', ROOT), ('baseline-snapshot-without-amd-card', upstream)]:
+            controls[name] = self.checked(name, [PYTHON, '-m', 'pytest', 'tests/snapshot', '-q', '-p', 'no:cacheprovider',
+                                                 '-p', 'no_amd_card'], cwd=tree / 'terminal', env=quiet)
+        result['host_amd_archs'] = archs
+        result['upstream_comparison'] = baseline
+        result['baseline_reproduced_failures'] = failed
+        result['controls_without_host_amd_card'] = controls
+        result['scope'] = ('Config snapshot reads the maintenance host\'s gfx103x card; the same failures reproduce on '
+                           'current upstream and both trees pass the snapshot suite without a host AMD card')
         return result
 
     def upstream_tree(self):
@@ -358,10 +404,15 @@ class Pipeline:
         # browser-environment failure may be reported only after same-upstream reproduction.
         text = pathlib.Path(result['log']).read_text()
         parts = text.split('failing tests:')
-        known = 'headless CDP visual browser opens staged HTML, snapshots @eN refs, glides cursor, clicks, and audits contrast/overflow'
-        if (len(parts) != 2 or not re.search(r'\bfail 1\b', text)
-                or known not in parts[1] or 'Browser action timed out (Page.navigate).' not in parts[1]):
+        # Each known failure with the marker that identifies its cause.  The second: a snap-packaged system
+        # Chromium has a private /tmp and cannot open the test's file:///tmp page (ERR_FILE_NOT_FOUND).
+        knowns = {'headless CDP visual browser opens staged HTML, snapshots @eN refs, glides cursor, clicks, and audits contrast/overflow':
+                  'Browser action timed out (Page.navigate).',
+                  'a system browser inherits the environment recorded before AppImage hooks': 'ERR_FILE_NOT_FOUND'}
+        found = [(k, m) for k, m in knowns.items() if len(parts) == 2 and k in parts[1] and m in parts[1]]
+        if len(parts) != 2 or not re.search(r'\bfail 1\b', text) or len(found) != 1:
             raise RuntimeError('New host failures: ' + result['log'])
+        known, marker = found[0]
         upstream = self.upstream_tree()
         for name in ['app/host/server/visual-browser.mjs', 'app/host/server/agent/browser-probe.mjs',
                      'app/host/tests/visual-browser.test.mjs']:
@@ -371,7 +422,7 @@ class Pipeline:
         baseline = self.command('baseline-visual-browser', ['node', '--test', 'tests/visual-browser.test.mjs'],
                                 cwd=upstream / 'app/host', env=env, timeout=120)
         baseline_text = pathlib.Path(baseline['log']).read_text()
-        if (baseline['returncode'] != 1 or 'Browser action timed out (Page.navigate).' not in baseline_text
+        if (baseline['returncode'] != 1 or known not in baseline_text or marker not in baseline_text
                 or not re.search(r'\bfail 1\b', baseline_text)):
             raise RuntimeError('Host failure not reproduced on current upstream')
         result['upstream_comparison'] = baseline

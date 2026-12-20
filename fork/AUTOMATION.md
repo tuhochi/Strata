@@ -76,6 +76,15 @@ Der Desktop-Browsertest gehört zur Diagnose; die Desktop-App wird hier nicht
 ausgeliefert. Sein bekannter `Page.navigate`-Timeout kann nur eingeordnet werden,
 wenn genau dieser einzelne Fehler am aktuellen Original reproduziert wurde und
 die Browserdateien bytegleich sind. Er bleibt im Bericht ein Fehler, kein bestandener Test.
+Dasselbe gilt seit 0.2.35 für den Browsertest `a system browser inherits the environment
+recorded before AppImage hooks`: Ein als Snap installiertes Chromium hat ein eigenes `/tmp`
+und meldet `ERR_FILE_NOT_FOUND`.
+
+Der Konfigurations-Snapshot liest die AMD-Karten des Wartungsrechners. Mit einer
+gfx103x-Karte (bolder: Raphael-iGPU, gfx1036) erhalten simulierte HIP-Maschinen die
+RX-6000-Regel. Diese Fehler werden nur eingeordnet, wenn genau dieselben Fälle am aktuellen
+Original fehlschlagen und beide Stände die ganze Snapshot-Suite ohne Host-AMD-Karte bestehen.
+Auch sie bleiben im Bericht Fehler.
 
 ## Fehler beheben und wiederaufnehmen
 
