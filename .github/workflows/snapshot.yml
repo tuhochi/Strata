@@ -59,12 +59,13 @@ jobs:
         # four jobs, each a quarter of the test files (tools/check --shard, as for the Python tests); the slowest quarter is the drafting round trips, ~3 min on a Linux box.
         include:
           # Fork: the Linux job ran past tools/check's 900 s twice on the fork (upstream v0.2.35: 12m53s), so it gets the Windows jobs' scale.
+          # Fork: Windows shard 4/4 ran past 1800 s on upstream v0.2.35 (run 50489977964) and twice on the fork, and passed once in 27m37s; 2700 s stays inside the job's 60 minutes.
           - os: ubuntu-24.04
             timeout_scale: 2
-          - { os: windows-2022, timeout_scale: 2, shard: "1/4" }
-          - { os: windows-2022, timeout_scale: 2, shard: "2/4" }
-          - { os: windows-2022, timeout_scale: 2, shard: "3/4" }
-          - { os: windows-2022, timeout_scale: 2, shard: "4/4" }
+          - { os: windows-2022, timeout_scale: 3, shard: "1/4" }
+          - { os: windows-2022, timeout_scale: 3, shard: "2/4" }
+          - { os: windows-2022, timeout_scale: 3, shard: "3/4" }
+          - { os: windows-2022, timeout_scale: 3, shard: "4/4" }
     steps:
       - uses: actions/checkout@v4
         with:
