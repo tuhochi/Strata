@@ -5,14 +5,14 @@
    {
     "entry": "strata.py",
     "format": "tar.gz",
-    "installed_bytes": 138982161,
+    "installed_bytes": 143693617,
     "platform": "macos-arm64",
-    "sha256": "293d9a96d2c649074b8ab9553016b318eec57edcbf89ff83d50038f0ec426385",
-    "size": 45832928,
-    "url": "https://raw.githubusercontent.com/tuhochi/Strata/v0.2.24-p1/releases/v0.2.24-p1/control/strata-control-0.1.72.1-macos-arm64.tar.gz"
+    "sha256": "ab0dd8934749fa1f84503b75510b36f74d5d15bc63e80c28be9b93df41ddb016",
+    "size": 47187764,
+    "url": "https://raw.githubusercontent.com/tuhochi/Strata/v0.2.35-p1/releases/v0.2.35-p1/control/strata-control-0.1.85.1-macos-arm64.tar.gz"
    }
   ],
-  "version": "0.1.72.1"
+  "version": "0.1.85.1"
  },
  "dsv41": {
   "packages": [
@@ -44,25 +44,25 @@
      "apple-gpu"
     ],
     "backend": "metal",
-    "build_id": "7dd72be9bd2e56714d58ab69a8589c4eff72788c",
+    "build_id": "cba53c148a3b828fac3e5e24dc3bc7af50948f06",
     "format": "tar.gz",
-    "installed_bytes": 6911749,
-    "manifest_sha256": "7849e48787bbeac4559d7847bcedd348b787bb3993cbdbab4f1187150287e68a",
+    "installed_bytes": 7959279,
+    "manifest_sha256": "ace2824737dd28fdb70987bafeb51bdde1e3b0e7adf82e8e381bedc8e8c9593a",
     "min_driver": {},
     "min_runtime": null,
     "notes": "",
     "platform": "macos-arm64",
-    "sha256": "e794457c68b0ea072acd4e65f07b8e0416757193c8e2153cabd78bb9437a6b01",
-    "size": 2710406,
-    "url": "https://raw.githubusercontent.com/tuhochi/Strata/v0.2.24-p1/releases/v0.2.24-p1/engine/strata-engine-engine.tar.gz",
+    "sha256": "d4b7fd05d40c92f5b1253bca93af362562ccd5b9d41f815dbe068b10b8fc3a5b",
+    "size": 3131114,
+    "url": "https://raw.githubusercontent.com/tuhochi/Strata/v0.2.35-p1/releases/v0.2.35-p1/engine/strata-engine-engine.tar.gz",
     "variant": "",
-    "version": "0.1.72.1"
+    "version": "0.1.85.1"
    }
   ]
  },
  "expires_at": null,
  "feed": "strata-updates",
- "generated_at": "2026-12-02T09:36:47Z",
+ "generated_at": "2026-12-20T12:58:39Z",
  "schema_version": 1,
- "sequence": 12
+ "sequence": 13
 }
